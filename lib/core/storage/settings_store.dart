@@ -1,0 +1,171 @@
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../theme/app_theme_type.dart';
+
+enum MusicSourceMode { yandex, qobuz, both }
+
+enum AudioQualityMode { fastMp3, maximum }
+
+class SettingsStore extends ChangeNotifier {
+  SharedPreferences? _prefs;
+
+  MusicSourceMode sourceMode = MusicSourceMode.yandex;
+  String yandexToken = '';
+  String qobuzToken = '';
+  AudioQualityMode audioQuality = AudioQualityMode.fastMp3;
+
+  AppThemeType themeType = AppThemeType.glass;
+  bool fullEqualizerAnimations = true;
+  bool largeAnswerFont = false;
+
+  int tracksPerRound = 10; // 0 = бесконечно
+  bool skipIntroSilence = true;
+  double musicVolume = 0.85;
+  double sfxVolume = 0.75;
+
+  int duelAnswerSeconds = 6;
+  bool duelErrorPenalty = true;
+  bool duelFlipTopAndroid = true;
+  String duelPlayer1Key = 'A';
+  String duelPlayer2Key = 'L';
+
+  bool autoCheckUpdates = true;
+  bool verboseLogging = false;
+
+  Future<void> init() async {
+    _prefs = await SharedPreferences.getInstance();
+    sourceMode = MusicSourceMode.values.firstWhere(
+      (e) => e.name == _prefs?.getString('source_mode'),
+      orElse: () => MusicSourceMode.yandex,
+    );
+    yandexToken = _prefs?.getString('yandex_token') ?? '';
+    qobuzToken = _prefs?.getString('qobuz_token') ?? '';
+    audioQuality = AudioQualityMode.values.firstWhere(
+      (e) => e.name == _prefs?.getString('audio_quality'),
+      orElse: () => AudioQualityMode.fastMp3,
+    );
+
+    themeType = AppThemeType.fromId(_prefs?.getString('theme_type'));
+    fullEqualizerAnimations = _prefs?.getBool('full_eq_anim') ?? true;
+    largeAnswerFont = _prefs?.getBool('large_answer_font') ?? false;
+
+    tracksPerRound = _prefs?.getInt('tracks_per_round') ?? 10;
+    skipIntroSilence = _prefs?.getBool('skip_intro_silence') ?? true;
+    musicVolume = _prefs?.getDouble('music_volume') ?? 0.85;
+    sfxVolume = _prefs?.getDouble('sfx_volume') ?? 0.75;
+
+    duelAnswerSeconds = (_prefs?.getInt('duel_answer_sec') ?? 6).clamp(4, 10);
+    duelErrorPenalty = _prefs?.getBool('duel_error_penalty') ?? true;
+    duelFlipTopAndroid = _prefs?.getBool('duel_flip_top') ?? true;
+    duelPlayer1Key = _prefs?.getString('duel_p1_key') ?? 'A';
+    duelPlayer2Key = _prefs?.getString('duel_p2_key') ?? 'L';
+
+    autoCheckUpdates = _prefs?.getBool('auto_check_updates') ?? true;
+    verboseLogging = _prefs?.getBool('verbose_logging') ?? false;
+    notifyListeners();
+  }
+
+  Future<void> setSourceMode(MusicSourceMode value) async {
+    sourceMode = value;
+    await _prefs?.setString('source_mode', value.name);
+    notifyListeners();
+  }
+
+  Future<void> setYandexToken(String value) async {
+    yandexToken = value.trim();
+    await _prefs?.setString('yandex_token', yandexToken);
+    notifyListeners();
+  }
+
+  Future<void> setQobuzToken(String value) async {
+    qobuzToken = value.trim();
+    await _prefs?.setString('qobuz_token', qobuzToken);
+    notifyListeners();
+  }
+
+  Future<void> setAudioQuality(AudioQualityMode value) async {
+    audioQuality = value;
+    await _prefs?.setString('audio_quality', value.name);
+    notifyListeners();
+  }
+
+  Future<void> setThemeType(AppThemeType value) async {
+    themeType = value;
+    await _prefs?.setString('theme_type', value.id);
+    notifyListeners();
+  }
+
+  Future<void> setFullEqualizerAnimations(bool value) async {
+    fullEqualizerAnimations = value;
+    await _prefs?.setBool('full_eq_anim', value);
+    notifyListeners();
+  }
+
+  Future<void> setLargeAnswerFont(bool value) async {
+    largeAnswerFont = value;
+    await _prefs?.setBool('large_answer_font', value);
+    notifyListeners();
+  }
+
+  Future<void> setTracksPerRound(int value) async {
+    tracksPerRound = value;
+    await _prefs?.setInt('tracks_per_round', value);
+    notifyListeners();
+  }
+
+  Future<void> setSkipIntroSilence(bool value) async {
+    skipIntroSilence = value;
+    await _prefs?.setBool('skip_intro_silence', value);
+    notifyListeners();
+  }
+
+  Future<void> setMusicVolume(double value) async {
+    musicVolume = value.clamp(0.0, 1.0);
+    await _prefs?.setDouble('music_volume', musicVolume);
+    notifyListeners();
+  }
+
+  Future<void> setSfxVolume(double value) async {
+    sfxVolume = value.clamp(0.0, 1.0);
+    await _prefs?.setDouble('sfx_volume', sfxVolume);
+    notifyListeners();
+  }
+
+  Future<void> setDuelAnswerSeconds(int value) async {
+    duelAnswerSeconds = value.clamp(4, 10);
+    await _prefs?.setInt('duel_answer_sec', duelAnswerSeconds);
+    notifyListeners();
+  }
+
+  Future<void> setDuelErrorPenalty(bool value) async {
+    duelErrorPenalty = value;
+    await _prefs?.setBool('duel_error_penalty', value);
+    notifyListeners();
+  }
+
+  Future<void> setDuelFlipTopAndroid(bool value) async {
+    duelFlipTopAndroid = value;
+    await _prefs?.setBool('duel_flip_top', value);
+    notifyListeners();
+  }
+
+  Future<void> setDuelPlayerKeys(String p1, String p2) async {
+    duelPlayer1Key = p1.toUpperCase();
+    duelPlayer2Key = p2.toUpperCase();
+    await _prefs?.setString('duel_p1_key', duelPlayer1Key);
+    await _prefs?.setString('duel_p2_key', duelPlayer2Key);
+    notifyListeners();
+  }
+
+  Future<void> setAutoCheckUpdates(bool value) async {
+    autoCheckUpdates = value;
+    await _prefs?.setBool('auto_check_updates', value);
+    notifyListeners();
+  }
+
+  Future<void> setVerboseLogging(bool value) async {
+    verboseLogging = value;
+    await _prefs?.setBool('verbose_logging', value);
+    notifyListeners();
+  }
+}
