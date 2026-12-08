@@ -9,10 +9,14 @@ class CategoryCard extends StatelessWidget {
     super.key,
     required this.playlist,
     required this.onTap,
+    this.selected = false,
+    this.onPreviewTracks,
   });
 
   final PlaylistModel playlist;
   final VoidCallback onTap;
+  final bool selected;
+  final VoidCallback? onPreviewTracks;
 
   IconData _fallbackIcon() => switch (playlist.kind) {
         PlaylistKind.chart => Icons.trending_up_rounded,
@@ -34,19 +38,21 @@ class CategoryCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(t.cardRadius),
       child: ThemedCard(
         padding: const EdgeInsets.all(12),
+        highlightBorder: selected,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _CoverThumb(url: playlist.coverUrl, icon: _fallbackIcon(), tokens: t),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
                           color: badgeColor.withValues(alpha: 0.18),
                           borderRadius: BorderRadius.circular(20),
@@ -62,7 +68,7 @@ class CategoryCard extends StatelessWidget {
                         ),
                       ),
                       if (playlist.trackCount > 0) ...[
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 5),
                         Text(
                           '${playlist.trackCount} треков',
                           style: TextStyle(color: t.textSecondary, fontSize: 11),
@@ -71,6 +77,15 @@ class CategoryCard extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (onPreviewTracks != null)
+                  IconButton(
+                    tooltip: 'Список треков',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                    onPressed: onPreviewTracks,
+                    icon: Icon(Icons.queue_music_rounded, size: 18, color: t.textSecondary),
+                  ),
               ],
             ),
             const Spacer(),
@@ -111,21 +126,21 @@ class _CoverThumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fallback = Container(
-      width: 48,
-      height: 48,
+      width: 44,
+      height: 44,
       decoration: BoxDecoration(
         gradient: tokens.accentGradient,
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Icon(icon, color: Colors.white, size: 24),
+      child: Icon(icon, color: Colors.white, size: 22),
     );
     if (url == null || url!.isEmpty) return fallback;
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: Image.network(
         url!,
-        width: 48,
-        height: 48,
+        width: 44,
+        height: 44,
         fit: BoxFit.cover,
         errorBuilder: (_, __, ___) => fallback,
       ),

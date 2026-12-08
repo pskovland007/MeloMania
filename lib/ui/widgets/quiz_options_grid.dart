@@ -1,0 +1,62 @@
+import 'package:flutter/material.dart';
+import '../../data/models/quiz_question.dart';
+import 'answer_button.dart';
+
+class QuizOptionsGrid extends StatelessWidget {
+  const QuizOptionsGrid({
+    super.key,
+    required this.question,
+    required this.revealed,
+    required this.selectedOptionIndex,
+    required this.largeFont,
+    required this.onSelect,
+  });
+
+  final QuizQuestion question;
+  final bool revealed;
+  final int? selectedOptionIndex;
+  final bool largeFont;
+  final ValueChanged<int> onSelect;
+
+  AnswerVisualState _stateFor(int i) {
+    if (!revealed) return AnswerVisualState.idle;
+    if (i == question.correctIndex) return AnswerVisualState.correct;
+    if (i == selectedOptionIndex) return AnswerVisualState.wrong;
+    return AnswerVisualState.dimmed;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isWide = MediaQuery.sizeOf(context).width >= 640;
+    if (isWide) {
+      return GridView.builder(
+        itemCount: question.options.length,
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          crossAxisSpacing: 10,
+          mainAxisSpacing: 10,
+          childAspectRatio: 3.1,
+        ),
+        itemBuilder: (_, i) => AnswerButton(
+          index: i,
+          track: question.options[i],
+          state: _stateFor(i),
+          largeFont: largeFont,
+          onTap: revealed ? null : () => onSelect(i),
+        ),
+      );
+    }
+
+    return ListView.separated(
+      itemCount: question.options.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 9),
+      itemBuilder: (_, i) => AnswerButton(
+        index: i,
+        track: question.options[i],
+        state: _stateFor(i),
+        largeFont: largeFont,
+        onTap: revealed ? null : () => onSelect(i),
+      ),
+    );
+  }
+}

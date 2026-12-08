@@ -4,14 +4,18 @@ import '../../core/storage/settings_store.dart';
 import '../../core/theme/app_theme_tokens.dart';
 import '../../core/theme/theme_manager.dart';
 import '../../data/models/playlist_model.dart';
+import '../../data/models/quiz_mode.dart';
 import '../../data/providers/provider_registry.dart';
 import '../widgets/brand_header.dart';
 import '../widgets/category_card.dart';
 import '../widgets/home_controls_bar.dart';
 import '../widgets/home_empty_state.dart';
+import '../widgets/home_launch_bar.dart';
+import '../widgets/mode_selector.dart';
 import '../widgets/playlist_tracks_sheet.dart';
 import '../widgets/themed_background.dart';
 import 'logs_screen.dart';
+import 'quiz_screen.dart';
 import 'settings/settings_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -33,6 +37,8 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final _searchCtrl = TextEditingController();
   List<PlaylistModel> _categories = const [];
+  PlaylistModel? _selectedPlaylist;
+  QuizMode _selectedMode = QuizMode.intro3s;
   bool _loading = false;
   bool _isSearchActive = false;
 
@@ -52,6 +58,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!widget.registry.hasAnyConfiguredActiveProvider) {
       setState(() {
         _categories = const [];
+        _selectedPlaylist = null;
         _isSearchActive = false;
         _loading = false;
       });
@@ -65,6 +72,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
     setState(() {
       _categories = items;
+      _selectedPlaylist = items.isNotEmpty ? items.first : null;
       _loading = false;
     });
   }
@@ -80,6 +88,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
     setState(() {
       _categories = items;
+      _selectedPlaylist = items.isNotEmpty ? items.first : null;
       _loading = false;
     });
   }
@@ -103,11 +112,25 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) _loadCategories();
   }
 
+  void _startSolo() {
+    final playlist = _selectedPlaylist;
+    if (playlist == null) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => QuizScreen(
+        playlist: playlist,
+        mode: _selectedMode,
+        settings: widget.settings,
+        registry: widget.registry,
+      ),
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
     final w = MediaQuery.sizeOf(context).width;
     final columns = w >= 920 ? 4 : (w >= 600 ? 3 : 2);
+    final showLaunch = widget.registry.hasAnyConfiguredActiveProvider && _categories.isNotEmpty;
 
     return Scaffold(
       body: ThemedBackground(
@@ -116,7 +139,7 @@ class _HomeScreenState extends State<HomeScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1080),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -140,7 +163,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
                     HomeControlsBar(
                       sourceMode: widget.settings.sourceMode,
                       searchController: _searchCtrl,
@@ -154,8 +177,24 @@ class _HomeScreenState extends State<HomeScreen> {
                       },
                       onRefresh: _loadCategories,
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 10),
+                    ModeSelector(
+                      selected: _selectedMode,
+                      onChanged: (m) => setState(() => _selectedMode = m),
+                    ),
+                    const SizedBox(height: 12),
                     Expanded(child: _buildBody(t, columns)),
+                    if (showLaunch) ...[
+                      const SizedBox(height: 10),
+                      HomeLaunchBar(
+                        selectedPlaylist: _selectedPlaylist,
+                        mode: _selectedMode,
+                        onStartSolo: _startSolo,
+                        onStartDuelPlaceholder: () => ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Режим MeloDuel добавится на Этапе 4')),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -174,9 +213,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_categories.isEmpty) {
       return Center(
         child: Text(
-          _isSearchActive
-              ? 'По этому запросу плейлисты не найдены.'
-              : 'Список категорий пуст. Проверьте токен в настройках или откройте журнал.',
+          _isSearchActive ? 'Плейлисты не найдены.' : 'Список категорий пуст. Проверьте токен или логи.',
           style: TextStyle(color: t.textSecondary),
           textAlign: TextAlign.center,
         ),
@@ -192,7 +229,9 @@ class _HomeScreenState extends State<HomeScreen> {
       itemCount: _categories.length,
       itemBuilder: (_, idx) => CategoryCard(
         playlist: _categories[idx],
-        onTap: () => PlaylistTracksSheet.show(
+        selected: _selectedPlaylist?.uniqueKey == _categories[idx].uniqueKey,
+        onTap: () => setState(() => _selectedPlaylist = _categories[idx]),
+        onPreviewTracks: () => PlaylistTracksSheet.show(
           context,
           playlist: _categories[idx],
           registry: widget.registry,
