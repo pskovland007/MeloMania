@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../core/storage/settings_store.dart';
 import '../../../../core/theme/app_theme_tokens.dart';
+import '../../../../game/engine/session_history.dart';
 import '../../../widgets/key_capture_dialog.dart';
 import '../../../widgets/themed_background.dart';
 
@@ -34,15 +35,15 @@ class GameplaySettingsTab extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Количество треков в раунде',
+              Text('Треков в раунде по умолчанию',
                   style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.w700)),
               const SizedBox(height: 10),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: [5, 10, 15, 0].map((count) {
+                children: [5, 10, 15, 20, 30, 0].map((count) {
                   return ChoiceChip(
-                    label: Text(count == 0 ? 'Бесконечно' : '$count'),
+                    label: Text(count == 0 ? '∞' : '$count'),
                     selected: s.tracksPerRound == count,
                     onSelected: (_) => s.setTracksPerRound(count),
                   );
@@ -59,7 +60,53 @@ class GameplaySettingsTab extends StatelessWidget {
                 value: s.skipIntroSilence,
                 onChanged: s.setSkipIntroSilence,
               ),
+              const Divider(height: 1),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Обложки в вариантах ответа'),
+                subtitle: Text(
+                  'Показывать мини-обложку альбома на каждой из 4 кнопок',
+                  style: TextStyle(color: t.textSecondary, fontSize: 12),
+                ),
+                value: s.showOptionCovers,
+                onChanged: s.setShowOptionCovers,
+              ),
             ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        ListenableBuilder(
+          listenable: SessionHistory.instance,
+          builder: (context, _) => ThemedCard(
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Антиповтор сессии',
+                          style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Сыграно уникальных песен: ${SessionHistory.instance.count}',
+                        style: TextStyle(color: t.textSecondary, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+                FilledButton.tonal(
+                  onPressed: SessionHistory.instance.count == 0
+                      ? null
+                      : () {
+                          SessionHistory.instance.clear();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('История сессии сброшена')),
+                          );
+                        },
+                  child: const Text('Сбросить'),
+                ),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 14),

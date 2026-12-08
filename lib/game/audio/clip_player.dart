@@ -57,6 +57,59 @@ class ClipPlayer {
     }
   }
 
+  Future<bool> playContinuous({
+    required String url,
+    required int startMs,
+    required double volume,
+    required void Function(int elapsedMs) onElapsed,
+    required void Function() onEnded,
+    int maxDurationMs = 45000,
+  }) async {
+    if (_disposed) return false;
+    final session = ++_sessionId;
+    _cancelTimer();
+    _lastError = null;
+    _loadedUrl = url;
+    _clipStartMs = startMs;
+    _clipDurationMs = maxDurationMs;
+
+    try {
+      await _player.setVolume((volume * 100.0).clamp(0.0, 100.0));
+      await _player.open(Media(url), play: true);
+      if (!await _waitForAudioStart(session, seekMs: startMs)) return false;
+      _startWindow(
+        session,
+        maxDurationMs,
+        (progress) => onElapsed((progress * maxDurationMs).round()),
+        onEnded,
+      );
+      return true;
+    } catch (e, st) {
+      AppLogger.instance.error('AUDIO', 'Сбой запуска Блиц-трека', e, st);
+      return false;
+    }
+  }
+
+  Future<bool> extendClip({
+    required int extraMs,
+    required double volume,
+    required void Function(double progress) onProgress,
+    required void Function() onClipFinished,
+  }) async {
+    if (_disposed || _loadedUrl == null) return false;
+    final session = ++_sessionId;
+    _cancelTimer();
+    try {
+      await _player.setVolume((volume * 100.0).clamp(0.0, 100.0));
+      await _player.play();
+      _startWindow(session, extraMs, onProgress, onClipFinished);
+      return true;
+    } catch (e) {
+      AppLogger.instance.warn('AUDIO', 'Сбой дослушивания: $e');
+      return false;
+    }
+  }
+
   Future<bool> replayClip({
     required double volume,
     required void Function(double progress) onProgress,
@@ -81,7 +134,7 @@ class ClipPlayer {
   Future<void> playRevealPreview({
     required int previewStartMs,
     required double volume,
-    int previewDurationMs = 2800,
+    int previewDurationMs = 2600,
   }) async {
     if (_disposed || _loadedUrl == null) return;
     final session = ++_sessionId;
@@ -153,7 +206,7 @@ class ClipPlayer {
     var activeMs = 0;
     var lastTick = DateTime.now();
 
-    _tickTimer = Timer.periodic(const Duration(milliseconds: 25), (timer) {
+    _tickTimer = Timer.periodic(const Duration(milliseconds: 30), (timer) {
       if (session != _sessionId || _disposed) {
         timer.cancel();
         return;

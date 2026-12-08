@@ -1,67 +1,88 @@
 import 'package:flutter/material.dart';
-import '../../core/storage/settings_store.dart';
+import '../../core/theme/app_theme_tokens.dart';
 
 class HomeControlsBar extends StatelessWidget {
   const HomeControlsBar({
     super.key,
-    required this.sourceMode,
     required this.searchController,
     required this.isSearchActive,
     required this.loading,
-    required this.onSourceChanged,
     required this.onSearchSubmitted,
     required this.onSearchCleared,
-    required this.onRefresh,
+    required this.onRefreshBatch,
+    required this.onOpenSettings,
   });
 
-  final MusicSourceMode sourceMode;
   final TextEditingController searchController;
   final bool isSearchActive;
   final bool loading;
-  final ValueChanged<MusicSourceMode> onSourceChanged;
   final ValueChanged<String> onSearchSubmitted;
   final VoidCallback onSearchCleared;
-  final VoidCallback onRefresh;
+  final VoidCallback onRefreshBatch;
+  final VoidCallback onOpenSettings;
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 10,
-      runSpacing: 10,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    final t = AppThemeTokens.of(context);
+    return Row(
       children: [
-        SegmentedButton<MusicSourceMode>(
-          segments: const [
-            ButtonSegment(value: MusicSourceMode.yandex, label: Text('Яндекс')),
-            ButtonSegment(value: MusicSourceMode.qobuz, label: Text('Qobuz')),
-            ButtonSegment(value: MusicSourceMode.both, label: Text('Оба')),
-          ],
-          selected: {sourceMode},
-          onSelectionChanged: (sel) => onSourceChanged(sel.first),
-        ),
-        SizedBox(
-          width: 280,
+        Expanded(
           child: TextField(
             controller: searchController,
             textInputAction: TextInputAction.search,
             onSubmitted: onSearchSubmitted,
             decoration: InputDecoration(
               isDense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
               hintText: 'Поиск плейлистов...',
               prefixIcon: const Icon(Icons.search_rounded, size: 20),
-              suffixIcon: isSearchActive
-                  ? IconButton(
+              suffixIcon: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (isSearchActive)
+                    IconButton(
+                      tooltip: 'Сбросить поиск',
+                      visualDensity: VisualDensity.compact,
                       icon: const Icon(Icons.close_rounded, size: 18),
                       onPressed: onSearchCleared,
-                    )
-                  : null,
+                    ),
+                  IconButton(
+                    tooltip: 'Новая партия подборок',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: loading ? null : onRefreshBatch,
+                    icon: loading
+                        ? SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: t.accentPrimary,
+                            ),
+                          )
+                        : Icon(Icons.refresh_rounded, size: 20, color: t.accentPrimary),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
-        IconButton.outlined(
-          tooltip: 'Обновить список',
-          onPressed: loading ? null : onRefresh,
-          icon: const Icon(Icons.refresh_rounded),
+        const SizedBox(width: 8),
+        SizedBox(
+          width: 42,
+          height: 42,
+          child: IconButton(
+            tooltip: 'Настройки',
+            padding: EdgeInsets.zero,
+            style: IconButton.styleFrom(
+              backgroundColor: t.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(t.buttonRadius),
+                side: BorderSide(color: t.cardBorder),
+              ),
+            ),
+            onPressed: onOpenSettings,
+            icon: Icon(Icons.settings_rounded, size: 20, color: t.textSecondary),
+          ),
         ),
       ],
     );

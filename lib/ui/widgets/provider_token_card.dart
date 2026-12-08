@@ -8,6 +8,9 @@ class ProviderTokenCard extends StatefulWidget {
     super.key,
     required this.title,
     required this.hintText,
+    required this.brandColor,
+    required this.enabled,
+    required this.onToggleEnabled,
     required this.controller,
     required this.checking,
     required this.result,
@@ -18,6 +21,9 @@ class ProviderTokenCard extends StatefulWidget {
 
   final String title;
   final String hintText;
+  final Color brandColor;
+  final bool enabled;
+  final ValueChanged<bool> onToggleEnabled;
   final TextEditingController controller;
   final bool checking;
   final AuthCheckResult? result;
@@ -38,14 +44,42 @@ class _ProviderTokenCardState extends State<ProviderTokenCard> {
     final res = widget.result;
 
     return ThemedCard(
+      highlightBorder: widget.enabled,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            widget.title,
-            style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.w700),
+          Row(
+            children: [
+              Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  color: widget.brandColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  widget.title,
+                  style: TextStyle(
+                    color: t.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Switch(
+                value: widget.enabled,
+                activeTrackColor: widget.brandColor.withValues(alpha: 0.45),
+                thumbColor: WidgetStateProperty.resolveWith(
+                  (s) => s.contains(WidgetState.selected) ? widget.brandColor : null,
+                ),
+                onChanged: widget.onToggleEnabled,
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           TextField(
             controller: widget.controller,
             obscureText: _obscure,
@@ -79,7 +113,10 @@ class _ProviderTokenCardState extends State<ProviderTokenCard> {
           ),
           const SizedBox(height: 8),
           if (res == null)
-            Text('Не проверен', style: TextStyle(color: t.textSecondary, fontSize: 12))
+            Text(
+              widget.enabled ? 'Источник включён' : 'Источник выключен',
+              style: TextStyle(color: t.textSecondary, fontSize: 12),
+            )
           else
             Row(
               children: [

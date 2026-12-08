@@ -1,20 +1,18 @@
 import 'package:flutter/material.dart';
-import '../../core/logger/app_logger.dart';
 import '../../core/storage/settings_store.dart';
-import '../../core/theme/app_theme_tokens.dart';
 import '../../core/theme/theme_manager.dart';
+import '../../data/models/match_config.dart';
 import '../../data/models/playlist_model.dart';
 import '../../data/models/quiz_mode.dart';
 import '../../data/providers/provider_registry.dart';
-import '../widgets/brand_header.dart';
-import '../widgets/category_card.dart';
+import '../widgets/home_categories_grid.dart';
 import '../widgets/home_controls_bar.dart';
-import '../widgets/home_empty_state.dart';
 import '../widgets/home_launch_bar.dart';
+import '../widgets/home_quick_strip.dart';
 import '../widgets/mode_selector.dart';
 import '../widgets/playlist_tracks_sheet.dart';
 import '../widgets/themed_background.dart';
-import 'logs_screen.dart';
+import 'match_lobby_screen.dart';
 import 'quiz_screen.dart';
 import 'settings/settings_screen.dart';
 
@@ -45,7 +43,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _loadCategories();
+    _loadCategories(freshBatch: false);
   }
 
   @override
@@ -54,7 +52,7 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  Future<void> _loadCategories() async {
+  Future<void> _loadCategories({required bool freshBatch}) async {
     if (!widget.registry.hasAnyConfiguredActiveProvider) {
       setState(() {
         _categories = const [];
@@ -68,7 +66,9 @@ class _HomeScreenState extends State<HomeScreen> {
       _loading = true;
       _isSearchActive = false;
     });
-    final items = await widget.registry.loadCategories();
+    final items = freshBatch
+        ? await widget.registry.loadFreshCategories()
+        : await widget.registry.loadCategories();
     if (!mounted) return;
     setState(() {
       _categories = items;
@@ -79,7 +79,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _runSearch(String query) async {
     final trimmed = query.trim();
-    if (trimmed.isEmpty) return _loadCategories();
+    if (trimmed.isEmpty) return _loadCategories(freshBatch: false);
     setState(() {
       _loading = true;
       _isSearchActive = true;
@@ -93,13 +93,6 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  Future<void> _switchSource(MusicSourceMode mode) async {
-    await widget.settings.setSourceMode(mode);
-    AppLogger.instance.info('HOME', 'Источник переключён: ${mode.name}');
-    _searchCtrl.clear();
-    await _loadCategories();
-  }
-
   Future<void> _openSettings({int initialTab = 0}) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => SettingsScreen(
@@ -109,16 +102,13 @@ class _HomeScreenState extends State<HomeScreen> {
         initialTab: initialTab,
       ),
     ));
-    if (mounted) _loadCategories();
+    if (mounted) _loadCategories(freshBatch: false);
   }
 
-  void _startSolo() {
-    final playlist = _selectedPlaylist;
-    if (playlist == null) return;
+  void _launch(MatchConfig config) {
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => QuizScreen(
-        playlist: playlist,
-        mode: _selectedMode,
+        config: config,
         settings: widget.settings,
         registry: widget.registry,
       ),
@@ -127,10 +117,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final t = AppThemeTokens.of(context);
     final w = MediaQuery.sizeOf(context).width;
     final columns = w >= 920 ? 4 : (w >= 600 ? 3 : 2);
-    final showLaunch = widget.registry.hasAnyConfiguredActiveProvider && _categories.isNotEmpty;
+    final hasSources = widget.registry.hasAnyConfiguredActiveProvider;
 
     return Scaffold(
       body: ThemedBackground(
@@ -139,60 +128,115 @@ class _HomeScreenState extends State<HomeScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1080),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    BrandHeader(
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton.filledTonal(
-                            tooltip: 'Журнал логов',
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(builder: (_) => const LogsScreen()),
-                            ),
-                            icon: const Icon(Icons.article_outlined),
-                          ),
-                          const SizedBox(width: 8),
-                          IconButton.filledTonal(
-                            tooltip: 'Настройки',
-                            onPressed: _openSettings,
-                            icon: const Icon(Icons.settings_rounded),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
                     HomeControlsBar(
-                      sourceMode: widget.settings.sourceMode,
                       searchController: _searchCtrl,
                       isSearchActive: _isSearchActive,
                       loading: _loading,
-                      onSourceChanged: _switchSource,
                       onSearchSubmitted: _runSearch,
                       onSearchCleared: () {
                         _searchCtrl.clear();
-                        _loadCategories();
+                        _loadCategories(freshBatch: false);
                       },
-                      onRefresh: _loadCategories,
+                      onRefreshBatch: () {
+                        _searchCtrl.clear();
+                        _loadCategories(freshBatch: true);
+                      },
+                      onOpenSettings: _openSettings,
                     ),
+                    if (hasSources) ...[
+                      const SizedBox(height: 10),
+                      HomeQuickStrip(
+                        onQuickRandom: () => _launch(MatchConfig(
+                          format: GameFormat.classic,
+                          clipMode: _selectedMode,
+                          endCondition: MatchEndCondition.byTracks,
+                          trackLimit: widget.settings.tracksPerRound,
+                          timeLimitSeconds: 180,
+                          answerStyle: AnswerStyle.fourOptions,
+                          isRandomTheme: true,
+                        )),
+                        onQuickBlitz: () => _launch(MatchConfig(
+                          playlist: _selectedPlaylist,
+                          format: GameFormat.blitz,
+                          clipMode: _selectedMode,
+                          endCondition: MatchEndCondition.byTime,
+                          trackLimit: 0,
+                          timeLimitSeconds: 180,
+                          answerStyle: AnswerStyle.fourOptions,
+                          isRandomTheme: _selectedPlaylist == null,
+                        )),
+                        onQuickSurvival: () => _launch(MatchConfig(
+                          playlist: _selectedPlaylist,
+                          format: GameFormat.survival,
+                          clipMode: QuizMode.intro5s,
+                          endCondition: MatchEndCondition.byTracks,
+                          trackLimit: 0,
+                          timeLimitSeconds: 180,
+                          answerStyle: AnswerStyle.fourOptions,
+                          isRandomTheme: _selectedPlaylist == null,
+                        )),
+                        onQuickRoulette: () => _launch(MatchConfig(
+                          format: GameFormat.roulette,
+                          clipMode: _selectedMode,
+                          endCondition: MatchEndCondition.byTracks,
+                          trackLimit: widget.settings.tracksPerRound,
+                          timeLimitSeconds: 180,
+                          answerStyle: AnswerStyle.fourOptions,
+                        )),
+                      ),
+                      const SizedBox(height: 8),
+                      ModeSelector(
+                        selected: _selectedMode,
+                        onChanged: (m) => setState(() => _selectedMode = m),
+                      ),
+                    ],
                     const SizedBox(height: 10),
-                    ModeSelector(
-                      selected: _selectedMode,
-                      onChanged: (m) => setState(() => _selectedMode = m),
+                    Expanded(
+                      child: HomeCategoriesGrid(
+                        hasSources: hasSources,
+                        loading: _loading,
+                        isSearchActive: _isSearchActive,
+                        categories: _categories,
+                        selectedPlaylist: _selectedPlaylist,
+                        columns: columns,
+                        onOpenSources: () => _openSettings(initialTab: 0),
+                        onSelectPlaylist: (p) => setState(() => _selectedPlaylist = p),
+                        onPreviewTracks: (p) => PlaylistTracksSheet.show(
+                          context,
+                          playlist: p,
+                          registry: widget.registry,
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: 12),
-                    Expanded(child: _buildBody(t, columns)),
-                    if (showLaunch) ...[
+                    if (hasSources && _categories.isNotEmpty) ...[
                       const SizedBox(height: 10),
                       HomeLaunchBar(
                         selectedPlaylist: _selectedPlaylist,
                         mode: _selectedMode,
-                        onStartSolo: _startSolo,
-                        onStartDuelPlaceholder: () => ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Режим MeloDuel добавится на Этапе 4')),
-                        ),
+                        onStartSolo: () {
+                          if (_selectedPlaylist == null) return;
+                          _launch(MatchConfig(
+                            playlist: _selectedPlaylist,
+                            format: GameFormat.classic,
+                            clipMode: _selectedMode,
+                            endCondition: MatchEndCondition.byTracks,
+                            trackLimit: widget.settings.tracksPerRound,
+                            timeLimitSeconds: 180,
+                            answerStyle: AnswerStyle.fourOptions,
+                          ));
+                        },
+                        onOpenLobby: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                          builder: (_) => MatchLobbyScreen(
+                            initialPlaylist: _selectedPlaylist,
+                            initialMode: _selectedMode,
+                            settings: widget.settings,
+                            registry: widget.registry,
+                          ),
+                        )),
                       ),
                     ],
                   ],
@@ -200,41 +244,6 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildBody(AppThemeTokens t, int columns) {
-    if (!widget.registry.hasAnyConfiguredActiveProvider) {
-      return HomeEmptyState(onOpenSources: () => _openSettings(initialTab: 0));
-    }
-    if (_loading) return const Center(child: CircularProgressIndicator());
-    if (_categories.isEmpty) {
-      return Center(
-        child: Text(
-          _isSearchActive ? 'Плейлисты не найдены.' : 'Список категорий пуст. Проверьте токен или логи.',
-          style: TextStyle(color: t.textSecondary),
-          textAlign: TextAlign.center,
-        ),
-      );
-    }
-    return GridView.builder(
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: columns,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
-        childAspectRatio: 1.32,
-      ),
-      itemCount: _categories.length,
-      itemBuilder: (_, idx) => CategoryCard(
-        playlist: _categories[idx],
-        selected: _selectedPlaylist?.uniqueKey == _categories[idx].uniqueKey,
-        onTap: () => setState(() => _selectedPlaylist = _categories[idx]),
-        onPreviewTracks: () => PlaylistTracksSheet.show(
-          context,
-          playlist: _categories[idx],
-          registry: widget.registry,
         ),
       ),
     );

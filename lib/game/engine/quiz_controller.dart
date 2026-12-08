@@ -1,17 +1,17 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
-import '../../core/logger/app_logger.dart';
 import '../../core/storage/settings_store.dart';
-import '../../data/models/playlist_model.dart';
+import '../../data/models/match_config.dart';
 import '../../data/models/quiz_mode.dart';
 import '../../data/models/quiz_question.dart';
-import '../../data/models/track_model.dart';
 import '../../data/providers/provider_registry.dart';
 import '../audio/clip_player.dart';
 import '../audio/sfx_player.dart';
 import '../audio/silence_skipper.dart';
 import '../audio/track_preloader.dart';
+import 'match_timer.dart';
 import 'options_generator.dart';
+import 'quiz_round_loader.dart';
 import 'quiz_stats.dart';
 import 'track_queue.dart';
 
@@ -19,7 +19,9 @@ enum QuizPhase {
   loadingPool,
   loadingTrack,
   playingClip,
+  blitzListening,
   awaitingAnswer,
+  verbalReveal,
   revealed,
   finished,
   error,
@@ -27,29 +29,46 @@ enum QuizPhase {
 
 class QuizController extends ChangeNotifier {
   QuizController({
-    required this.playlist,
-    required this.mode,
+    required this.config,
     required this.settings,
     required this.registry,
-  })  : _queue = TrackQueue(playlist: playlist, registry: registry),
+  })  : _queue = TrackQueue(config: config, registry: registry),
         _clipPlayer = ClipPlayer(),
         _sfxPlayer = SfxPlayer(settings),
         _preloader = TrackPreloader(registry),
-        _silenceSkipper = SilenceSkipper(),
-        _optionsGenerator = OptionsGenerator();
+        _silenceSkipper = SilenceSkipper() {
+    _roundLoader = QuizRoundLoader(
+      config: config,
+      settings: settings,
+      queue: _queue,
+      clipPlayer: _clipPlayer,
+      preloader: _preloader,
+      silenceSkipper: _silenceSkipper,
+      optionsGenerator: OptionsGenerator(),
+    );
+    if (config.isTimed) {
+      _matchTimer = MatchTimer(
+        totalSeconds: config.timeLimitSeconds,
+        onTick: (_) => notifyListeners(),
+        onExpired: _onMatchTimeExpired,
+      );
+    }
+  }
 
-  final PlaylistModel playlist;
-  final QuizMode mode;
+  static const int maxExtensionsPerTrack = 3;
+
+  final MatchConfig config;
   final SettingsStore settings;
   final ProviderRegistry registry;
-  final QuizStats stats = QuizStats();
+  final QuizStats stats = QuizStats(initialLives: 3);
 
   final TrackQueue _queue;
   final ClipPlayer _clipPlayer;
   final SfxPlayer _sfxPlayer;
   final TrackPreloader _preloader;
   final SilenceSkipper _silenceSkipper;
-  final OptionsGenerator _optionsGenerator;
+  late final QuizRoundLoader _roundLoader;
+  MatchTimer? _matchTimer;
 
   QuizPhase phase = QuizPhase.loadingPool;
   QuizQuestion? currentQuestion;
@@ -57,29 +76,62 @@ class QuizController extends ChangeNotifier {
   bool? lastAnswerCorrect;
   String? errorMessage;
   double clipProgress = 0.0;
+  int blitzElapsedMs = 0;
   bool usedReplay = false;
+  int extensionsUsed = 0;
 
   DateTime? _roundStartedAt;
   Timer? _autoNextTimer;
   bool _disposed = false;
 
-  bool get isAudioPlaying => phase == QuizPhase.playingClip;
-  bool get isInfinite => settings.tracksPerRound <= 0;
+  bool get isAudioPlaying =>
+      phase == QuizPhase.playingClip || phase == QuizPhase.blitzListening;
+  bool get isSurvival => config.format == GameFormat.survival;
+  bool get isBlitz => config.format == GameFormat.blitz;
+  bool get canExtend =>
+      !isBlitz &&
+      extensionsUsed < maxExtensionsPerTrack &&
+      phase == QuizPhase.awaitingAnswer;
+  String get resolvedTitle => _queue.resolvedTitle;
+  String? get timerLabel => _matchTimer?.formatted;
+
+  QuizMode get activeClipMode {
+    if (!isSurvival) return config.clipMode;
+    if (stats.correctCount >= 10) return QuizMode.intro1s;
+    if (stats.correctCount >= 5) return QuizMode.intro3s;
+    return QuizMode.intro5s;
+  }
 
   Future<void> start() async {
     _setPhase(QuizPhase.loadingPool);
     final ok = await _queue.loadInitial();
     if (_disposed) return;
     if (!ok) {
-      errorMessage = 'В выбранной категории недостаточно треков (нужно минимум 4).';
+      errorMessage = 'В выбранной теме недостаточно треков (нужно минимум 4).';
       _setPhase(QuizPhase.error);
       return;
     }
     await _loadNextRound();
   }
 
+  Future<void> extendClip() async {
+    if (!canExtend) return;
+    extensionsUsed++;
+    clipProgress = 0.0;
+    _setPhase(QuizPhase.playingClip);
+    final ok = await _clipPlayer.extendClip(
+      extraMs: activeClipMode.extendStepMs,
+      volume: settings.musicVolume,
+      onProgress: _onClipProgress,
+      onClipFinished: _onClipFinished,
+    );
+    if (!ok && !_disposed) _setPhase(QuizPhase.awaitingAnswer);
+  }
+
   Future<void> replayClip() async {
-    if (phase != QuizPhase.awaitingAnswer && phase != QuizPhase.playingClip) return;
+    if (isBlitz || (phase != QuizPhase.awaitingAnswer && phase != QuizPhase.playingClip)) {
+      return;
+    }
     usedReplay = true;
     clipProgress = 0.0;
     _setPhase(QuizPhase.playingClip);
@@ -91,36 +143,75 @@ class QuizController extends ChangeNotifier {
     if (!ok && !_disposed) _setPhase(QuizPhase.awaitingAnswer);
   }
 
+  Future<void> buzzBlitz() async {
+    if (phase != QuizPhase.blitzListening) return;
+    await _clipPlayer.pause();
+    _sfxPlayer.play(SfxType.buzzer);
+    _setPhase(
+      config.answerStyle == AnswerStyle.verbal
+          ? QuizPhase.verbalReveal
+          : QuizPhase.awaitingAnswer,
+    );
+  }
+
+  Future<void> revealVerbalAnswer() async {
+    if (phase != QuizPhase.playingClip &&
+        phase != QuizPhase.awaitingAnswer &&
+        phase != QuizPhase.blitzListening) {
+      return;
+    }
+    await _clipPlayer.pause();
+    _setPhase(QuizPhase.verbalReveal);
+  }
+
+  Future<void> submitVerbalResult(bool guessed) async {
+    if (phase != QuizPhase.verbalReveal) return;
+    await _finalizeAnswer(isCorrect: guessed, chosenIndex: null);
+  }
+
   Future<void> submitAnswer(int optionIndex) async {
     if (phase != QuizPhase.playingClip && phase != QuizPhase.awaitingAnswer) return;
-    final question = currentQuestion;
-    if (question == null) return;
+    final q = currentQuestion;
+    if (q == null) return;
+    await _finalizeAnswer(isCorrect: optionIndex == q.correctIndex, chosenIndex: optionIndex);
+  }
 
+  Future<void> _finalizeAnswer({required bool isCorrect, int? chosenIndex}) async {
+    final q = currentQuestion;
+    if (q == null) return;
     await _clipPlayer.pause();
-    final elapsedMs = _roundStartedAt == null
-        ? 3000
-        : DateTime.now().difference(_roundStartedAt!).inMilliseconds;
+    _matchTimer?.pause();
 
-    selectedOptionIndex = optionIndex;
-    final isCorrect = optionIndex == question.correctIndex;
+    final elapsedMs = isBlitz
+        ? blitzElapsedMs
+        : (_roundStartedAt == null
+            ? 3000
+            : DateTime.now().difference(_roundStartedAt!).inMilliseconds);
+
+    selectedOptionIndex = chosenIndex;
     lastAnswerCorrect = isCorrect;
 
     final enteredMania = stats.recordAnswer(
       isCorrect: isCorrect,
-      mode: mode,
+      mode: activeClipMode,
       responseTimeMs: elapsedMs,
       usedReplay: usedReplay,
+      extensionsUsed: extensionsUsed,
+      isSurvival: isSurvival,
+      isBlitz: isBlitz,
     );
     _sfxPlayer.play(
       isCorrect ? (enteredMania ? SfxType.combo : SfxType.correct) : SfxType.wrong,
     );
     _setPhase(QuizPhase.revealed);
 
-    final previewMs = _silenceSkipper.computeRevealPreviewMs(question.targetTrack, mode);
-    _clipPlayer.playRevealPreview(previewStartMs: previewMs, volume: settings.musicVolume);
+    if (!isBlitz) {
+      final previewMs = _silenceSkipper.computeRevealPreviewMs(q.targetTrack, activeClipMode);
+      _clipPlayer.playRevealPreview(previewStartMs: previewMs, volume: settings.musicVolume);
+    }
 
     _cancelAutoNext();
-    _autoNextTimer = Timer(const Duration(milliseconds: 3400), () {
+    _autoNextTimer = Timer(Duration(milliseconds: isBlitz ? 1400 : 3200), () {
       if (!_disposed && phase == QuizPhase.revealed) nextRound();
     });
   }
@@ -128,7 +219,10 @@ class QuizController extends ChangeNotifier {
   Future<void> nextRound() async {
     _cancelAutoNext();
     await _clipPlayer.pause();
-    if (settings.tracksPerRound > 0 && stats.answeredCount >= settings.tracksPerRound) {
+    final done = (_matchTimer?.isExpired ?? false) ||
+        (isSurvival && stats.livesRemaining <= 0) ||
+        (!config.isTimed && !config.isInfiniteTracks && stats.answeredCount >= config.trackLimit);
+    if (done) {
       _setPhase(QuizPhase.finished);
       return;
     }
@@ -137,6 +231,7 @@ class QuizController extends ChangeNotifier {
 
   Future<void> finishEarly() async {
     _cancelAutoNext();
+    _matchTimer?.pause();
     await _clipPlayer.stop();
     _setPhase(QuizPhase.finished);
   }
@@ -145,62 +240,43 @@ class QuizController extends ChangeNotifier {
     selectedOptionIndex = null;
     lastAnswerCorrect = null;
     usedReplay = false;
+    extensionsUsed = 0;
     clipProgress = 0.0;
+    blitzElapsedMs = 0;
+    _matchTimer?.pause();
     _setPhase(QuizPhase.loadingTrack);
 
-    for (var fail = 0; fail < 8 && !_disposed; fail++) {
-      final target = await _queue.next();
-      if (_disposed || target == null) break;
-      for (final next in _queue.upcoming.take(2)) {
-        _preloader.preload(next);
-      }
+    final loaded = await _roundLoader.loadAndStart(
+      roundIndex: stats.answeredCount,
+      activeMode: activeClipMode,
+      isBlitz: isBlitz,
+      isCancelled: () => _disposed,
+      onTrackSkipped: () => stats.skippedTracksCount++,
+      onStartingPlayback: () =>
+          _setPhase(isBlitz ? QuizPhase.blitzListening : QuizPhase.playingClip),
+      onClipProgress: _onClipProgress,
+      onClipFinished: _onClipFinished,
+      onBlitzElapsed: (ms) {
+        if (_disposed || phase != QuizPhase.blitzListening) return;
+        blitzElapsedMs = ms;
+        clipProgress = (ms / 25000.0).clamp(0.0, 1.0);
+        notifyListeners();
+      },
+      onBlitzEnded: () {
+        if (!_disposed && phase == QuizPhase.blitzListening) buzzBlitz();
+      },
+    );
 
-      final url = await _preloader.getOrResolve(target);
-      if (_disposed) return;
-      if (url == null || url.isEmpty) {
-        _skipTrack(target, 'Нет прямой ссылки потока');
-        continue;
-      }
-
-      currentQuestion = _optionsGenerator.buildQuestion(
-        target: target,
-        pool: _queue.pool,
-        roundIndex: stats.answeredCount,
-        totalRounds: settings.tracksPerRound,
-      );
-      final startMs = _silenceSkipper.computeStartMs(
-        target,
-        mode,
-        skipIntroSilence: settings.skipIntroSilence,
-      );
-
-      _setPhase(QuizPhase.playingClip);
-      final ok = await _clipPlayer.playClip(
-        url: url,
-        startMs: startMs,
-        durationMs: mode.clipDurationMs,
-        volume: settings.musicVolume,
-        onProgress: _onClipProgress,
-        onClipFinished: _onClipFinished,
-      );
-      if (_disposed) return;
-      if (ok) {
-        _roundStartedAt = DateTime.now();
-        return;
-      }
-      _skipTrack(target, 'Сбой воспроизведения');
+    if (_disposed) return;
+    if (loaded != null) {
+      currentQuestion = loaded.question;
+      _roundStartedAt = DateTime.now();
+      _matchTimer?.startOrResume();
+      notifyListeners();
+      return;
     }
-
-    if (!_disposed) {
-      errorMessage = 'Не удалось воспроизвести треки категории. Проверьте сеть или журнал логов.';
-      _setPhase(QuizPhase.error);
-    }
-  }
-
-  void _skipTrack(TrackModel track, String reason) {
-    stats.skippedTracksCount++;
-    _preloader.invalidate(track);
-    AppLogger.instance.warn('QUIZ', 'Автопропуск "${track.artist} — ${track.title}": $reason');
+    errorMessage = 'Не удалось воспроизвести треки. Проверьте сеть или журнал логов.';
+    _setPhase(QuizPhase.error);
   }
 
   void _onClipProgress(double value) {
@@ -212,6 +288,13 @@ class QuizController extends ChangeNotifier {
   void _onClipFinished() {
     if (_disposed || phase != QuizPhase.playingClip) return;
     _setPhase(QuizPhase.awaitingAnswer);
+  }
+
+  void _onMatchTimeExpired() {
+    if (_disposed || phase == QuizPhase.finished) return;
+    _cancelAutoNext();
+    _clipPlayer.stop();
+    _setPhase(QuizPhase.finished);
   }
 
   void _setPhase(QuizPhase next) {
@@ -229,6 +312,7 @@ class QuizController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _cancelAutoNext();
+    _matchTimer?.dispose();
     _preloader.clear();
     _clipPlayer.dispose();
     _sfxPlayer.dispose();

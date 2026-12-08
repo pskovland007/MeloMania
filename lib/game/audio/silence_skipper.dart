@@ -15,12 +15,14 @@ class SilenceSkipper {
     final durationMs = track.durationMs;
 
     if (mode.isChorus) {
-      return _computeChorusStartMs(durationMs, mode.clipDurationMs);
+      return _computeRatioStartMs(durationMs, mode.clipDurationMs, 0.29, 0.35);
+    }
+    if (mode.isFlash) {
+      return _computeRatioStartMs(durationMs, mode.clipDurationMs, 0.28, 0.65);
     }
 
     if (!skipIntroSilence) return 0;
 
-    // Отсечение пустого вступления и тихого fade-in на старте трека
     final baseOffsetMs = mode == QuizMode.intro1s ? 1100 : 850;
     if (durationMs > 0) {
       final maxSafe = durationMs - mode.clipDurationMs - 1500;
@@ -30,22 +32,30 @@ class SilenceSkipper {
     return baseOffsetMs;
   }
 
-  int computeRevealPreviewMs(TrackModel track, QuizMode mode) {
-    final durationMs = track.durationMs;
-    if (mode.isChorus) {
-      return _computeChorusStartMs(durationMs, 3500);
-    }
-    if (durationMs > 40000) {
-      return (durationMs * 0.30).round();
-    }
+  int computeBlitzStartMs(TrackModel track, {required bool skipIntroSilence}) {
+    if (!skipIntroSilence) return 0;
+    const baseOffsetMs = 850;
+    if (track.durationMs > 10000) return baseOffsetMs;
     return 0;
   }
 
-  int _computeChorusStartMs(int durationMs, int clipDurationMs) {
+  int computeRevealPreviewMs(TrackModel track, QuizMode mode) {
+    final durationMs = track.durationMs;
+    if (mode.isChorus) {
+      return _computeRatioStartMs(durationMs, 3500, 0.30, 0.34);
+    }
+    if (durationMs > 40000) return (durationMs * 0.30).round();
+    return 0;
+  }
+
+  int _computeRatioStartMs(
+    int durationMs,
+    int clipDurationMs,
+    double minRatio,
+    double maxRatio,
+  ) {
     if (durationMs <= 0) return 45000;
-    // 32% длительности с разбросом ±3% (29%..35%)
-    final jitter = (_random.nextDouble() * 0.06) - 0.03;
-    final ratio = 0.32 + jitter;
+    final ratio = minRatio + _random.nextDouble() * (maxRatio - minRatio);
     final target = (durationMs * ratio).round();
     final maxStart = durationMs - clipDurationMs - 2000;
     if (maxStart <= 0) return 0;

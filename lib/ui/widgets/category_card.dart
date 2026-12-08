@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_theme_tokens.dart';
 import '../../data/models/playlist_model.dart';
 import '../../data/models/track_model.dart';
-import 'themed_background.dart';
 
 class CategoryCard extends StatelessWidget {
   const CategoryCard({
@@ -23,93 +22,127 @@ class CategoryCard extends StatelessWidget {
         PlaylistKind.wave => Icons.waves_rounded,
         PlaylistKind.editorial => Icons.auto_awesome_rounded,
         PlaylistKind.user => Icons.favorite_rounded,
-        PlaylistKind.search => Icons.search_rounded,
+        PlaylistKind.search => Icons.album_rounded,
         PlaylistKind.preset => Icons.music_note_rounded,
       };
 
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
-    final badgeColor =
-        playlist.source == MusicSource.yandex ? t.accentPrimary : t.accentSecondary;
+    final isYandex = playlist.source == MusicSource.yandex;
+    final brandPrimary = isYandex ? const Color(0xFFFFB800) : const Color(0xFF38BDF8);
+    final brandSecondary = isYandex ? const Color(0xFFFF6B35) : const Color(0xFF2563EB);
+    final radius = BorderRadius.circular(t.cardRadius);
 
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(t.cardRadius),
-      child: ThemedCard(
-        padding: const EdgeInsets.all(12),
-        highlightBorder: selected,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _CoverThumb(url: playlist.coverUrl, icon: _fallbackIcon(), tokens: t),
-                const SizedBox(width: 8),
-                Expanded(
+      borderRadius: radius,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          gradient: LinearGradient(
+            colors: [
+              brandPrimary.withValues(alpha: selected ? 0.22 : 0.11),
+              t.surface,
+            ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          border: Border.all(
+            color: selected ? brandPrimary : brandPrimary.withValues(alpha: 0.34),
+            width: selected ? 1.8 : 1.0,
+          ),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: brandPrimary.withValues(alpha: 0.26),
+                    blurRadius: 18,
+                  ),
+                ]
+              : null,
+        ),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                height: 3,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(colors: [brandPrimary, brandSecondary]),
+                ),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(11, 10, 10, 10),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: badgeColor.withValues(alpha: 0.18),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: badgeColor.withValues(alpha: 0.5)),
-                        ),
-                        child: Text(
-                          playlist.source.shortBadge,
-                          style: TextStyle(
-                            color: badgeColor,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _CoverThumb(
+                            url: playlist.coverUrl,
+                            icon: _fallbackIcon(),
+                            c1: brandPrimary,
+                            c2: brandSecondary,
                           ),
+                          const Spacer(),
+                          if (playlist.trackCount > 0)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2, right: 2),
+                              child: Text(
+                                '${playlist.trackCount}',
+                                style: TextStyle(
+                                  color: brandPrimary.withValues(alpha: 0.9),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          if (onPreviewTracks != null)
+                            IconButton(
+                              tooltip: 'Треки',
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                              onPressed: onPreviewTracks,
+                              icon: Icon(
+                                Icons.queue_music_rounded,
+                                size: 17,
+                                color: t.textSecondary,
+                              ),
+                            ),
+                        ],
+                      ),
+                      const Spacer(),
+                      Text(
+                        playlist.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: t.textPrimary,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          height: 1.18,
                         ),
                       ),
-                      if (playlist.trackCount > 0) ...[
-                        const SizedBox(height: 5),
+                      if (playlist.subtitle.isNotEmpty) ...[
+                        const SizedBox(height: 2),
                         Text(
-                          '${playlist.trackCount} треков',
+                          playlist.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(color: t.textSecondary, fontSize: 11),
                         ),
                       ],
                     ],
                   ),
                 ),
-                if (onPreviewTracks != null)
-                  IconButton(
-                    tooltip: 'Список треков',
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                    onPressed: onPreviewTracks,
-                    icon: Icon(Icons.queue_music_rounded, size: 18, color: t.textSecondary),
-                  ),
-              ],
-            ),
-            const Spacer(),
-            Text(
-              playlist.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: t.textPrimary,
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                height: 1.2,
-              ),
-            ),
-            if (playlist.subtitle.isNotEmpty) ...[
-              const SizedBox(height: 3),
-              Text(
-                playlist.subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: t.textSecondary, fontSize: 11),
               ),
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -117,30 +150,41 @@ class CategoryCard extends StatelessWidget {
 }
 
 class _CoverThumb extends StatelessWidget {
-  const _CoverThumb({required this.url, required this.icon, required this.tokens});
+  const _CoverThumb({
+    required this.url,
+    required this.icon,
+    required this.c1,
+    required this.c2,
+  });
 
   final String? url;
   final IconData icon;
-  final AppThemeTokens tokens;
+  final Color c1;
+  final Color c2;
 
   @override
   Widget build(BuildContext context) {
     final fallback = Container(
-      width: 44,
-      height: 44,
+      width: 42,
+      height: 42,
       decoration: BoxDecoration(
-        gradient: tokens.accentGradient,
-        borderRadius: BorderRadius.circular(12),
+        gradient: LinearGradient(
+          colors: [c1, c2],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(11),
       ),
-      child: Icon(icon, color: Colors.white, size: 22),
+      child: Icon(icon, color: Colors.white, size: 21),
     );
     if (url == null || url!.isEmpty) return fallback;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(11),
       child: Image.network(
         url!,
-        width: 44,
-        height: 44,
+        width: 42,
+        height: 42,
+        cacheWidth: 96,
         fit: BoxFit.cover,
         errorBuilder: (_, __, ___) => fallback,
       ),

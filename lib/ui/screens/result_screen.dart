@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme_tokens.dart';
-import '../../data/models/playlist_model.dart';
-import '../../data/models/quiz_mode.dart';
+import '../../data/models/match_config.dart';
 import '../../game/engine/score_calculator.dart';
 import '../widgets/themed_background.dart';
 
 class ResultScreen extends StatelessWidget {
   const ResultScreen({
     super.key,
-    required this.playlist,
-    required this.mode,
+    required this.title,
+    required this.config,
     required this.score,
     required this.correctCount,
     required this.answeredCount,
@@ -18,8 +17,8 @@ class ResultScreen extends StatelessWidget {
     required this.onPlayAgain,
   });
 
-  final PlaylistModel playlist;
-  final QuizMode mode;
+  final String title;
+  final MatchConfig config;
   final int score;
   final int correctCount;
   final int answeredCount;
@@ -72,7 +71,7 @@ class ResultScreen extends StatelessWidget {
                             textAlign: TextAlign.center,
                             style: TextStyle(color: t.textSecondary, height: 1.35)),
                         const SizedBox(height: 14),
-                        Text('${playlist.title} • ${mode.title}',
+                        Text('$title • ${config.rulesBadge}',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                                 color: t.textPrimary, fontSize: 13, fontWeight: FontWeight.w600)),

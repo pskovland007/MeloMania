@@ -3,6 +3,7 @@ import 'package:http/http.dart' as http;
 import '../../../core/logger/app_logger.dart';
 import '../../models/playlist_model.dart';
 import '../../models/track_model.dart';
+import '../theme_generator.dart';
 import 'yandex_auth.dart';
 import 'yandex_parser.dart';
 import 'yandex_presets.dart';
@@ -14,78 +15,117 @@ class YandexCatalog {
   final YandexAuth _auth;
   final http.Client _client;
 
-  Future<List<PlaylistModel>> getFeaturedCategories() async {
+  Future<List<PlaylistModel>> getFeaturedCategories({int minTracks = 20}) async {
     if (!_auth.hasToken) return const [];
     final items = List<PlaylistModel>.from(yandexPresetCategories);
     try {
       if (_auth.cachedUid == null) await _auth.verifyAuth();
       final uid = _auth.cachedUid;
       if (uid != null && uid.isNotEmpty) {
-        final userPlaylists = await _loadUserPlaylists(uid);
+        final userPlaylists = await _loadUserPlaylists(uid, minTracks: minTracks);
         items.addAll(userPlaylists.take(6));
       }
     } catch (e) {
-      AppLogger.instance.warn('YANDEX', 'Не удалось загрузить личные плейлисты: $e');
+      AppLogger.instance.warn('YANDEX', 'Личные плейлисты недоступны: $e');
     }
     return items;
   }
 
-  Future<List<PlaylistModel>> searchPlaylists(String query) async {
+  Future<List<PlaylistModel>> getFreshDiscoveryBatch({
+    required int batchIndex,
+    int minTracks = 20,
+  }) async {
+    if (!_auth.hasToken) return const [];
+    final seeds = ThemeGenerator.pickBatch(batchIndex, count: 5);
+    final results = await Future.wait(
+      seeds.map((s) => searchPlaylists(s.query, minTracks: minTracks, pages: 1)),
+    );
+    final seen = <String>{};
+    final fresh = <PlaylistModel>[];
+    for (final list in results) {
+      for (final item in list.take(3)) {
+        if (seen.add(item.id)) fresh.add(item);
+      }
+    }
+    fresh.sort((a, b) => b.popularityScore.compareTo(a.popularityScore));
+    return fresh.take(14).toList();
+  }
+
+  Future<List<PlaylistModel>> searchPlaylists(
+    String query, {
+    int minTracks = 20,
+    int pages = 3,
+  }) async {
     final trimmed = query.trim();
     if (!_auth.hasToken || trimmed.isEmpty) return const [];
 
+    final pageIndices = List.generate(pages.clamp(1, 4), (i) => i);
+    final pageBatches = await Future.wait(
+      pageIndices.map((p) => _searchPlaylistsPage(trimmed, p)),
+    );
+
+    final seen = <String>{};
+    final all = <PlaylistModel>[];
+    for (final batch in pageBatches) {
+      for (final item in batch) {
+        if (seen.add(item.id)) all.add(item);
+      }
+    }
+
+    final qualified = all.where((p) => p.trackCount >= minTracks).toList();
+    final pool = qualified.length >= 6
+        ? qualified
+        : all.where((p) => p.trackCount >= 8).toList();
+    pool.sort((a, b) => b.popularityScore.compareTo(a.popularityScore));
+    return pool.take(45).toList();
+  }
+
+  Future<List<TrackModel>> getPlaylistTracks(
+    PlaylistModel playlist, {
+    int limit = 60,
+  }) async {
+    if (!_auth.hasToken) return const [];
+    return switch (playlist.kind) {
+      PlaylistKind.chart => _loadChartTracks(limit),
+      PlaylistKind.wave => _loadWaveTracks(limit),
+      PlaylistKind.preset => _loadPresetTracks(playlist, limit),
+      _ => (playlist.ownerUid != null && playlist.playlistKind != null)
+          ? _loadPlaylistByOwner(playlist.ownerUid!, playlist.playlistKind!, limit)
+          : Future.value(const <TrackModel>[]),
+    };
+  }
+
+  Future<List<PlaylistModel>> _searchPlaylistsPage(String text, int page) async {
     final uri = Uri.parse('${YandexAuth.apiBase}/search').replace(
-      queryParameters: {'type': 'playlist', 'text': trimmed, 'page': '0'},
+      queryParameters: {'type': 'playlist', 'text': text, 'page': '$page'},
     );
     final data = await _getJson(uri);
     final list = ((data?['result'] as Map<String, dynamic>?)?['playlists']
             as Map<String, dynamic>?)?['results'] as List<dynamic>? ??
         const [];
-
     return list
         .whereType<Map<String, dynamic>>()
         .map((raw) => YandexParser.parsePlaylist(raw, PlaylistKind.search))
         .where((p) => p.ownerUid != null && p.playlistKind != null)
-        .take(15)
         .toList();
   }
 
-  Future<List<TrackModel>> getPlaylistTracks(
-    PlaylistModel playlist, {
-    int limit = 50,
+  Future<List<PlaylistModel>> _loadUserPlaylists(
+    String uid, {
+    required int minTracks,
   }) async {
-    if (!_auth.hasToken) return const [];
-    switch (playlist.kind) {
-      case PlaylistKind.chart:
-        return _loadChartTracks(limit);
-      case PlaylistKind.wave:
-        return _loadWaveTracks(limit);
-      case PlaylistKind.preset:
-        return _loadPresetTracks(playlist, limit);
-      case PlaylistKind.editorial:
-      case PlaylistKind.search:
-      case PlaylistKind.user:
-        if (playlist.ownerUid == null || playlist.playlistKind == null) {
-          return const [];
-        }
-        return _loadPlaylistByOwner(playlist.ownerUid!, playlist.playlistKind!, limit);
-    }
-  }
-
-  Future<List<PlaylistModel>> _loadUserPlaylists(String uid) async {
     final uri = Uri.parse('${YandexAuth.apiBase}/users/$uid/playlists/list');
     final data = await _getJson(uri);
     final list = data?['result'] as List<dynamic>? ?? const [];
     return list
         .whereType<Map<String, dynamic>>()
         .map((raw) => YandexParser.parsePlaylist(raw, PlaylistKind.user))
-        .where((p) => p.trackCount > 0)
+        .where((p) => p.trackCount >= minTracks.clamp(10, 20))
         .toList();
   }
 
   Future<List<TrackModel>> _loadChartTracks(int limit) async {
-    final uri = Uri.parse('${YandexAuth.apiBase}/landing3/chart');
-    final data = await _getJson(uri);
+    final data = await _getJson(Uri.parse('${YandexAuth.apiBase}/landing3/chart'));
     final tracks = ((data?['result'] as Map<String, dynamic>?)?['chart']
             as Map<String, dynamic>?)?['tracks'] as List<dynamic>? ??
         const [];
@@ -96,8 +136,7 @@ class YandexCatalog {
     final collected = <TrackModel>[];
     final seen = <String>{};
     String? queueId;
-    final batches = (limit / 5).ceil().clamp(1, 4);
-
+    final batches = (limit / 5).ceil().clamp(1, 5);
     for (var i = 0; i < batches && collected.length < limit; i++) {
       final params = <String, String>{'settings2': 'true'};
       if (queueId != null) params['queue'] = queueId;
@@ -122,22 +161,16 @@ class YandexCatalog {
     return collected.take(limit).toList();
   }
 
-  Future<List<TrackModel>> _loadPresetTracks(
-    PlaylistModel preset,
-    int limit,
-  ) async {
+  Future<List<TrackModel>> _loadPresetTracks(PlaylistModel preset, int limit) async {
     final query = preset.searchQuery ?? preset.title;
-    final found = await searchPlaylists(query);
-    if (found.isNotEmpty) {
-      found.sort((a, b) => b.trackCount.compareTo(a.trackCount));
-      for (final candidate in found.take(3)) {
-        final tracks = await _loadPlaylistByOwner(
-          candidate.ownerUid!,
-          candidate.playlistKind!,
-          limit,
-        );
-        if (tracks.length >= 4) return tracks;
-      }
+    final found = await searchPlaylists(query, minTracks: 20, pages: 1);
+    for (final candidate in found.take(3)) {
+      final tracks = await _loadPlaylistByOwner(
+        candidate.ownerUid!,
+        candidate.playlistKind!,
+        limit,
+      );
+      if (tracks.length >= 6) return tracks;
     }
     final uri = Uri.parse('${YandexAuth.apiBase}/search').replace(
       queryParameters: {'type': 'track', 'text': query, 'page': '0'},
@@ -149,33 +182,27 @@ class YandexCatalog {
     return YandexParser.extractTracks(rawTracks, limit);
   }
 
-  Future<List<TrackModel>> _loadPlaylistByOwner(
-    String uid,
-    String kind,
-    int limit,
-  ) async {
+  Future<List<TrackModel>> _loadPlaylistByOwner(String uid, String kind, int limit) async {
     final uri = Uri.parse('${YandexAuth.apiBase}/users/$uid/playlists/$kind');
     final data = await _getJson(uri);
-    final rawTracks = (data?['result'] as Map<String, dynamic>?)?['tracks']
-            as List<dynamic>? ??
-        const [];
+    final rawTracks =
+        (data?['result'] as Map<String, dynamic>?)?['tracks'] as List<dynamic>? ?? const [];
     return YandexParser.extractTracks(rawTracks, limit);
   }
 
   Future<Map<String, dynamic>?> _getJson(Uri uri) async {
-    final logger = AppLogger.instance;
-    logger.debug('YANDEX', 'GET $uri');
+    AppLogger.instance.debug('YANDEX', 'GET $uri');
     try {
       final response = await _client
           .get(uri, headers: _auth.buildHeaders())
           .timeout(const Duration(seconds: 14));
       if (response.statusCode != 200) {
-        logger.warn('YANDEX', 'HTTP ${response.statusCode} на ${uri.path}');
+        AppLogger.instance.warn('YANDEX', 'HTTP ${response.statusCode} на ${uri.path}');
         return null;
       }
       return jsonDecode(response.body) as Map<String, dynamic>;
     } catch (e, st) {
-      logger.error('YANDEX', 'Ошибка запроса ${uri.path}', e, st);
+      AppLogger.instance.error('YANDEX', 'Ошибка запроса ${uri.path}', e, st);
       return null;
     }
   }

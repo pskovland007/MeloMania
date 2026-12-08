@@ -1,28 +1,28 @@
 import 'package:flutter/material.dart';
 import '../../core/storage/settings_store.dart';
 import '../../core/theme/app_theme_tokens.dart';
-import '../../data/models/playlist_model.dart';
-import '../../data/models/quiz_mode.dart';
+import '../../data/models/match_config.dart';
 import '../../data/providers/provider_registry.dart';
 import '../../game/engine/quiz_controller.dart';
+import '../widgets/blitz_buzzer_panel.dart';
+import '../widgets/quiz_action_row.dart';
 import '../widgets/quiz_options_grid.dart';
 import '../widgets/quiz_reveal_card.dart';
 import '../widgets/quiz_top_bar.dart';
 import '../widgets/themed_background.dart';
+import '../widgets/verbal_answer_panel.dart';
 import '../widgets/visualizers/theme_visualizer.dart';
 import 'result_screen.dart';
 
 class QuizScreen extends StatefulWidget {
   const QuizScreen({
     super.key,
-    required this.playlist,
-    required this.mode,
+    required this.config,
     required this.settings,
     required this.registry,
   });
 
-  final PlaylistModel playlist;
-  final QuizMode mode;
+  final MatchConfig config;
   final SettingsStore settings;
   final ProviderRegistry registry;
 
@@ -38,8 +38,7 @@ class _QuizScreenState extends State<QuizScreen> {
   void initState() {
     super.initState();
     _ctrl = QuizController(
-      playlist: widget.playlist,
-      mode: widget.mode,
+      config: widget.config,
       settings: widget.settings,
       registry: widget.registry,
     )..addListener(_onChanged);
@@ -52,8 +51,8 @@ class _QuizScreenState extends State<QuizScreen> {
       _openedResult = true;
       Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
         builder: (_) => ResultScreen(
-          playlist: widget.playlist,
-          mode: widget.mode,
+          title: _ctrl.resolvedTitle,
+          config: widget.config,
           score: _ctrl.stats.score,
           correctCount: _ctrl.stats.correctCount,
           answeredCount: _ctrl.stats.answeredCount,
@@ -62,8 +61,7 @@ class _QuizScreenState extends State<QuizScreen> {
           onPlayAgain: () => Navigator.of(context).pushReplacement(
             MaterialPageRoute<void>(
               builder: (_) => QuizScreen(
-                playlist: widget.playlist,
-                mode: widget.mode,
+                config: widget.config,
                 settings: widget.settings,
                 registry: widget.registry,
               ),
@@ -87,6 +85,10 @@ class _QuizScreenState extends State<QuizScreen> {
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
     final roundText = _ctrl.currentQuestion?.roundLabel ?? 'Подготовка';
+    final sub = _ctrl.isBlitz
+        ? '$roundText • Блиц'
+        : '$roundText • ${_ctrl.activeClipMode.title}';
+
     return Scaffold(
       body: ThemedBackground(
         child: SafeArea(
@@ -94,14 +96,17 @@ class _QuizScreenState extends State<QuizScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 820),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
                 child: Column(
                   children: [
                     QuizTopBar(
-                      title: widget.playlist.title,
-                      subtitle: '$roundText • ${widget.mode.title}',
+                      title: _ctrl.resolvedTitle,
+                      subtitle: sub,
                       score: _ctrl.stats.score,
                       streak: _ctrl.stats.currentStreak,
+                      timerLabel: _ctrl.timerLabel,
+                      livesRemaining: _ctrl.isSurvival ? _ctrl.stats.livesRemaining : null,
+                      maxLives: _ctrl.stats.maxLives,
                       onBack: () => Navigator.of(context).pop(),
                     ),
                     const SizedBox(height: 12),
@@ -126,8 +131,8 @@ class _QuizScreenState extends State<QuizScreen> {
             const SizedBox(height: 14),
             Text(
               _ctrl.phase == QuizPhase.loadingPool
-                  ? 'Загружаем треки категории...'
-                  : 'Готовим следующий отрывок...',
+                  ? 'Подбираем треки...'
+                  : 'Загружаем следующий трек...',
               style: TextStyle(color: t.textSecondary),
             ),
           ],
@@ -148,7 +153,7 @@ class _QuizScreenState extends State<QuizScreen> {
               const SizedBox(height: 16),
               FilledButton(
                 onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Вернуться к категориям'),
+                child: const Text('Вернуться'),
               ),
             ],
           ),
@@ -159,15 +164,18 @@ class _QuizScreenState extends State<QuizScreen> {
     final q = _ctrl.currentQuestion;
     if (q == null) return const SizedBox.shrink();
     final revealed = _ctrl.phase == QuizPhase.revealed;
-    final status = _ctrl.isAudioPlaying
-        ? 'Слушаем (${widget.mode.title})...'
-        : (revealed ? 'Правильный ответ' : 'Выбирай вариант!');
+    final status = _ctrl.phase == QuizPhase.blitzListening
+        ? 'Слушаем трек — жми быстрее!'
+        : (_ctrl.isAudioPlaying
+            ? 'Слушаем (${_ctrl.activeClipMode.title})...'
+            : (revealed ? 'Правильный ответ' : 'Твой ответ!'));
 
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ThemedCard(
           highlightBorder: _ctrl.stats.isManiaActive,
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.all(16),
           child: revealed
               ? QuizRevealCard(
                   track: q.targetTrack,
@@ -183,44 +191,37 @@ class _QuizScreenState extends State<QuizScreen> {
                 ),
         ),
         const SizedBox(height: 10),
-        Row(
-          children: [
-            if (!revealed)
-              OutlinedButton.icon(
-                onPressed: _ctrl.isAudioPlaying ? null : _ctrl.replayClip,
-                icon: const Icon(Icons.replay_rounded, size: 18),
-                label: Text(_ctrl.usedReplay ? 'Повторить ещё' : 'Повторить отрывок'),
-              ),
-            if (revealed)
-              FilledButton.icon(
-                onPressed: _ctrl.nextRound,
-                style: FilledButton.styleFrom(
-                  backgroundColor: t.accentPrimary,
-                  foregroundColor: Colors.black,
-                ),
-                icon: const Icon(Icons.skip_next_rounded),
-                label: const Text('Следующий трек', style: TextStyle(fontWeight: FontWeight.w800)),
-              ),
-            const Spacer(),
-            if (_ctrl.isInfinite && _ctrl.stats.answeredCount > 0)
-              TextButton.icon(
-                onPressed: _ctrl.finishEarly,
-                icon: const Icon(Icons.flag_rounded, size: 18),
-                label: const Text('Завершить'),
-              ),
-          ],
-        ),
+        QuizActionRow(controller: _ctrl),
         const SizedBox(height: 10),
-        Expanded(
-          child: QuizOptionsGrid(
-            question: q,
-            revealed: revealed,
-            selectedOptionIndex: _ctrl.selectedOptionIndex,
-            largeFont: widget.settings.largeAnswerFont,
-            onSelect: _ctrl.submitAnswer,
-          ),
-        ),
+        Expanded(child: _answerArea(q, revealed)),
       ],
+    );
+  }
+
+  Widget _answerArea(dynamic q, bool revealed) {
+    if (_ctrl.phase == QuizPhase.blitzListening) {
+      return BlitzBuzzerPanel(
+        elapsedMs: _ctrl.blitzElapsedMs,
+        isMania: _ctrl.stats.isManiaActive,
+        onBuzz: _ctrl.buzzBlitz,
+      );
+    }
+    if (widget.config.answerStyle == AnswerStyle.verbal && !revealed) {
+      return VerbalAnswerPanel(
+        track: _ctrl.currentQuestion!.targetTrack,
+        answerRevealed: _ctrl.phase == QuizPhase.verbalReveal,
+        onReveal: _ctrl.revealVerbalAnswer,
+        onMarkResult: _ctrl.submitVerbalResult,
+      );
+    }
+    return QuizOptionsGrid(
+      question: _ctrl.currentQuestion!,
+      revealed: revealed,
+      selectedOptionIndex: _ctrl.selectedOptionIndex,
+      largeFont: widget.settings.largeAnswerFont,
+      showCovers: widget.settings.showOptionCovers,
+      answerStyle: widget.config.answerStyle,
+      onSelect: _ctrl.submitAnswer,
     );
   }
 }

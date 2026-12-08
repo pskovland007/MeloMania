@@ -33,24 +33,32 @@ class QobuzMusicProvider implements MusicProvider {
       auth.loginWithCredentials(email, password);
 
   @override
-  Future<List<PlaylistModel>> getFeaturedCategories() =>
-      catalog.getFeaturedCategories();
+  Future<List<PlaylistModel>> getFeaturedCategories({int minTracks = 20}) =>
+      catalog.getFeaturedCategories(minTracks: minTracks);
 
   @override
-  Future<List<PlaylistModel>> searchPlaylists(String query) =>
-      catalog.searchPlaylists(query);
+  Future<List<PlaylistModel>> getFreshDiscoveryBatch({
+    required int batchIndex,
+    int minTracks = 20,
+  }) =>
+      catalog.getFreshDiscoveryBatch(batchIndex: batchIndex, minTracks: minTracks);
+
+  @override
+  Future<List<PlaylistModel>> searchPlaylists(
+    String query, {
+    int minTracks = 20,
+    int pages = 3,
+  }) =>
+      catalog.searchPlaylists(query, minTracks: minTracks, pages: pages);
 
   @override
   Future<List<TrackModel>> getPlaylistTracks(
     PlaylistModel playlist, {
-    int limit = 50,
+    int limit = 60,
   }) =>
       catalog.getPlaylistTracks(playlist, limit: limit);
 
   @override
-  Future<String?> getStreamUrl(
-    TrackModel track, {
-    bool maxQuality = false,
-  }) =>
+  Future<String?> getStreamUrl(TrackModel track, {bool maxQuality = false}) =>
       stream.getStreamUrl(track, maxQuality: maxQuality);
 }

@@ -9,56 +9,70 @@ class QobuzCatalog {
   QobuzCatalog(this._auth, {http.Client? client})
       : _client = client ?? http.Client();
 
+  static const _featuredTypes = ['editor-picks', 'recent-releases', 'most-streamed'];
+
   final QobuzAuth _auth;
   final http.Client _client;
 
-  Future<List<PlaylistModel>> getFeaturedCategories() async {
+  Future<List<PlaylistModel>> getFeaturedCategories({int minTracks = 20}) =>
+      getFreshDiscoveryBatch(batchIndex: 0, minTracks: minTracks);
+
+  Future<List<PlaylistModel>> getFreshDiscoveryBatch({
+    required int batchIndex,
+    int minTracks = 20,
+  }) async {
     if (!_auth.hasToken || !await _auth.ensureAppCredentials()) return const [];
+    final type = _featuredTypes[batchIndex % _featuredTypes.length];
+    final offset = (batchIndex ~/ _featuredTypes.length) * 16;
+
     final uri = Uri.parse('${QobuzAuth.apiBase}/playlist/getFeatured').replace(
-      queryParameters: {'type': 'editor-picks', 'limit': '16'},
+      queryParameters: {'type': type, 'limit': '24', 'offset': '$offset'},
     );
     final data = await _getJson(uri);
     final items = (data?['playlists'] as Map<String, dynamic>?)?['items']
             as List<dynamic>? ??
         const [];
-    return items
+    final parsed = items
         .whereType<Map<String, dynamic>>()
         .map((raw) => _parsePlaylist(raw, PlaylistKind.editorial))
-        .where((p) => p.trackCount > 0)
         .toList();
+    return _filterAndSort(parsed, minTracks: minTracks, maxCount: 16);
   }
 
-  Future<List<PlaylistModel>> searchPlaylists(String query) async {
+  Future<List<PlaylistModel>> searchPlaylists(
+    String query, {
+    int minTracks = 20,
+    int pages = 3,
+  }) async {
     final trimmed = query.trim();
     if (!_auth.hasToken || trimmed.isEmpty || !await _auth.ensureAppCredentials()) {
       return const [];
     }
-    final uri = Uri.parse('${QobuzAuth.apiBase}/playlist/search').replace(
-      queryParameters: {'query': trimmed, 'limit': '16'},
+    final offsets = List.generate(pages.clamp(1, 3), (i) => i * 20);
+    final batches = await Future.wait(
+      offsets.map((offset) => _searchPage(trimmed, offset)),
     );
-    final data = await _getJson(uri);
-    final items = (data?['playlists'] as Map<String, dynamic>?)?['items']
-            as List<dynamic>? ??
-        const [];
-    return items
-        .whereType<Map<String, dynamic>>()
-        .map((raw) => _parsePlaylist(raw, PlaylistKind.search))
-        .where((p) => p.trackCount > 0)
-        .toList();
+    final seen = <String>{};
+    final all = <PlaylistModel>[];
+    for (final b in batches) {
+      for (final p in b) {
+        if (seen.add(p.id)) all.add(p);
+      }
+    }
+    return _filterAndSort(all, minTracks: minTracks, maxCount: 45);
   }
 
   Future<List<TrackModel>> getPlaylistTracks(
     PlaylistModel playlist, {
-    int limit = 50,
+    int limit = 60,
   }) async {
     if (!_auth.hasToken || !await _auth.ensureAppCredentials()) return const [];
     final uri = Uri.parse('${QobuzAuth.apiBase}/playlist/get').replace(
       queryParameters: {'playlist_id': playlist.id, 'extra': 'tracks', 'limit': '$limit'},
     );
     final data = await _getJson(uri);
-    final items = (data?['tracks'] as Map<String, dynamic>?)?['items']
-            as List<dynamic>? ??
-        const [];
+    final items =
+        (data?['tracks'] as Map<String, dynamic>?)?['items'] as List<dynamic>? ?? const [];
     final tracks = <TrackModel>[];
     for (final raw in items.whereType<Map<String, dynamic>>()) {
       final parsed = _parseTrack(raw);
@@ -67,20 +81,46 @@ class QobuzCatalog {
     return tracks;
   }
 
+  Future<List<PlaylistModel>> _searchPage(String query, int offset) async {
+    final uri = Uri.parse('${QobuzAuth.apiBase}/playlist/search').replace(
+      queryParameters: {'query': query, 'limit': '20', 'offset': '$offset'},
+    );
+    final data = await _getJson(uri);
+    final items = (data?['playlists'] as Map<String, dynamic>?)?['items']
+            as List<dynamic>? ??
+        const [];
+    return items
+        .whereType<Map<String, dynamic>>()
+        .map((raw) => _parsePlaylist(raw, PlaylistKind.search))
+        .toList();
+  }
+
+  List<PlaylistModel> _filterAndSort(
+    List<PlaylistModel> items, {
+    required int minTracks,
+    required int maxCount,
+  }) {
+    final qualified = items.where((p) => p.trackCount >= minTracks).toList();
+    final pool = qualified.length >= 6
+        ? qualified
+        : items.where((p) => p.trackCount >= 8).toList();
+    pool.sort((a, b) => b.popularityScore.compareTo(a.popularityScore));
+    return pool.take(maxCount).toList();
+  }
+
   Future<Map<String, dynamic>?> _getJson(Uri uri) async {
-    final logger = AppLogger.instance;
-    logger.debug('QOBUZ', 'GET $uri');
+    AppLogger.instance.debug('QOBUZ', 'GET $uri');
     try {
       final resp = await _client
           .get(uri, headers: _auth.buildHeaders())
           .timeout(const Duration(seconds: 14));
       if (resp.statusCode != 200) {
-        logger.warn('QOBUZ', 'HTTP ${resp.statusCode} на ${uri.path}');
+        AppLogger.instance.warn('QOBUZ', 'HTTP ${resp.statusCode} на ${uri.path}');
         return null;
       }
       return jsonDecode(resp.body) as Map<String, dynamic>;
     } catch (e, st) {
-      logger.error('QOBUZ', 'Ошибка запроса ${uri.path}', e, st);
+      AppLogger.instance.error('QOBUZ', 'Ошибка запроса ${uri.path}', e, st);
       return null;
     }
   }
@@ -97,13 +137,16 @@ class QobuzCatalog {
     final rawDesc = (raw['description'] as String? ?? '')
         .replaceAll(RegExp(r'<[^>]*>'), '')
         .trim();
+    final tracks = (raw['tracks_count'] as num?)?.toInt() ?? 0;
+    final users = (raw['users_count'] as num?)?.toInt() ?? 0;
 
     return PlaylistModel(
       id: raw['id']?.toString() ?? '',
       title: (raw['name'] as String? ?? 'Плейлист Qobuz').trim(),
       subtitle: rawDesc.isNotEmpty ? rawDesc : (owner ?? 'Qobuz Editorial'),
       coverUrl: cover,
-      trackCount: (raw['tracks_count'] as num?)?.toInt() ?? 0,
+      trackCount: tracks,
+      popularityScore: users > 0 ? users : tracks,
       source: MusicSource.qobuz,
       kind: kind,
     );

@@ -2,6 +2,12 @@ import '../../data/models/quiz_mode.dart';
 import 'score_calculator.dart';
 
 class QuizStats {
+  QuizStats({int initialLives = 3})
+      : maxLives = initialLives,
+        livesRemaining = initialLives;
+
+  final int maxLives;
+  int livesRemaining;
   int score = 0;
   int answeredCount = 0;
   int correctCount = 0;
@@ -20,11 +26,15 @@ class QuizStats {
     required QuizMode mode,
     required int responseTimeMs,
     required bool usedReplay,
+    required int extensionsUsed,
+    required bool isSurvival,
+    bool isBlitz = false,
   }) {
     answeredCount++;
     if (!isCorrect) {
       currentStreak = 0;
       lastBreakdown = null;
+      if (isSurvival && livesRemaining > 0) livesRemaining--;
       return false;
     }
 
@@ -34,24 +44,19 @@ class QuizStats {
     final enteredMania = currentStreak == ScoreCalculator.maniaStreakThreshold;
     if (enteredMania) maniaActivations++;
 
-    lastBreakdown = ScoreCalculator.calculate(
-      mode: mode,
-      responseTimeMs: responseTimeMs,
-      usedReplay: usedReplay,
-      isManiaActive: isManiaActive,
-    );
+    lastBreakdown = isBlitz
+        ? ScoreCalculator.calculateBlitz(
+            elapsedMs: responseTimeMs,
+            isManiaActive: isManiaActive,
+          )
+        : ScoreCalculator.calculate(
+            mode: mode,
+            responseTimeMs: responseTimeMs,
+            usedReplay: usedReplay,
+            extensionsUsed: extensionsUsed,
+            isManiaActive: isManiaActive,
+          );
     score += lastBreakdown!.totalPoints;
     return enteredMania;
-  }
-
-  void reset() {
-    score = 0;
-    answeredCount = 0;
-    correctCount = 0;
-    currentStreak = 0;
-    bestStreak = 0;
-    maniaActivations = 0;
-    skippedTracksCount = 0;
-    lastBreakdown = null;
   }
 }

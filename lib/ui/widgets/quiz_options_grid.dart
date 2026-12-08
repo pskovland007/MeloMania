@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../data/models/match_config.dart';
 import '../../data/models/quiz_question.dart';
 import 'answer_button.dart';
 
@@ -9,6 +10,8 @@ class QuizOptionsGrid extends StatelessWidget {
     required this.revealed,
     required this.selectedOptionIndex,
     required this.largeFont,
+    required this.showCovers,
+    required this.answerStyle,
     required this.onSelect,
   });
 
@@ -16,6 +19,8 @@ class QuizOptionsGrid extends StatelessWidget {
   final bool revealed;
   final int? selectedOptionIndex;
   final bool largeFont;
+  final bool showCovers;
+  final AnswerStyle answerStyle;
   final ValueChanged<int> onSelect;
 
   AnswerVisualState _stateFor(int i) {
@@ -35,13 +40,15 @@ class QuizOptionsGrid extends StatelessWidget {
           crossAxisCount: 2,
           crossAxisSpacing: 10,
           mainAxisSpacing: 10,
-          childAspectRatio: 3.1,
+          childAspectRatio: 3.0,
         ),
         itemBuilder: (_, i) => AnswerButton(
           index: i,
           track: question.options[i],
           state: _stateFor(i),
           largeFont: largeFont,
+          showCover: showCovers,
+          answerStyle: answerStyle,
           onTap: revealed ? null : () => onSelect(i),
         ),
       );
@@ -49,12 +56,14 @@ class QuizOptionsGrid extends StatelessWidget {
 
     return ListView.separated(
       itemCount: question.options.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 9),
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
       itemBuilder: (_, i) => AnswerButton(
         index: i,
         track: question.options[i],
         state: _stateFor(i),
         largeFont: largeFont,
+        showCover: showCovers,
+        answerStyle: answerStyle,
         onTap: revealed ? null : () => onSelect(i),
       ),
     );

@@ -80,29 +80,19 @@ class _SourcesSettingsTabState extends State<SourcesSettingsTab> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        ThemedCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Активный источник музыки',
-                  style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 12),
-              SegmentedButton<MusicSourceMode>(
-                segments: const [
-                  ButtonSegment(value: MusicSourceMode.yandex, label: Text('Яндекс')),
-                  ButtonSegment(value: MusicSourceMode.qobuz, label: Text('Qobuz')),
-                  ButtonSegment(value: MusicSourceMode.both, label: Text('Оба вместе')),
-                ],
-                selected: {s.sourceMode},
-                onSelectionChanged: (sel) => s.setSourceMode(sel.first),
-              ),
-            ],
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Text(
+            'Включите один или оба источника — подборки и поиск объединятся автоматически.',
+            style: TextStyle(color: t.textSecondary, fontSize: 12),
           ),
         ),
-        const SizedBox(height: 14),
         ProviderTokenCard(
-          title: 'Яндекс Музыка (OAuth-токен)',
+          title: 'Яндекс Музыка (OAuth)',
           hintText: 'y0_AgAAAAA...',
+          brandColor: const Color(0xFFFFB800),
+          enabled: s.yandexEnabled,
+          onToggleEnabled: s.setYandexEnabled,
           controller: _yandexCtrl,
           checking: _checkingYandex,
           result: _yandexResult,
@@ -111,8 +101,11 @@ class _SourcesSettingsTabState extends State<SourcesSettingsTab> {
         ),
         const SizedBox(height: 14),
         ProviderTokenCard(
-          title: 'Qobuz (user_auth_token или вход)',
+          title: 'Qobuz (user_auth_token)',
           hintText: 'Введите user_auth_token Qobuz',
+          brandColor: const Color(0xFF38BDF8),
+          enabled: s.qobuzEnabled,
+          onToggleEnabled: s.setQobuzEnabled,
           controller: _qobuzCtrl,
           checking: _checkingQobuz,
           result: _qobuzResult,

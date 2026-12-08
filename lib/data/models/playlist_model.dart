@@ -11,6 +11,7 @@ class PlaylistModel {
     this.subtitle = '',
     this.coverUrl,
     this.trackCount = 0,
+    this.popularityScore = 0,
     this.ownerUid,
     this.playlistKind,
     this.searchQuery,
@@ -21,6 +22,7 @@ class PlaylistModel {
   final String subtitle;
   final String? coverUrl;
   final int trackCount;
+  final int popularityScore;
   final MusicSource source;
   final PlaylistKind kind;
   final String? ownerUid;
@@ -28,4 +30,5 @@ class PlaylistModel {
   final String? searchQuery;
 
   String get uniqueKey => '${source.name}:${kind.name}:$id';
+  bool get isSpecial => kind == PlaylistKind.chart || kind == PlaylistKind.wave;
 }

@@ -47,18 +47,24 @@ class _ModePill extends StatelessWidget {
   final AppThemeTokens tokens;
   final VoidCallback onTap;
 
+  IconData _iconFor(QuizMode m) {
+    if (m.isFlash) return Icons.flash_on_rounded;
+    if (m.isChorus) return Icons.music_note_rounded;
+    return Icons.timer_rounded;
+  }
+
   @override
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(24),
+      borderRadius: BorderRadius.circular(22),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
         decoration: BoxDecoration(
           gradient: isSelected ? tokens.accentGradient : null,
           color: isSelected ? null : tokens.surface,
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(22),
           border: Border.all(
             color: isSelected ? Colors.transparent : tokens.cardBorder,
           ),
@@ -68,16 +74,16 @@ class _ModePill extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              mode.isChorus ? Icons.music_note_rounded : Icons.timer_rounded,
-              size: 16,
+              _iconFor(mode),
+              size: 15,
               color: isSelected ? Colors.white : tokens.accentPrimary,
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 5),
             Text(
               mode.title,
               style: TextStyle(
                 color: isSelected ? Colors.white : tokens.textPrimary,
-                fontSize: 13,
+                fontSize: 12.5,
                 fontWeight: FontWeight.w700,
               ),
             ),

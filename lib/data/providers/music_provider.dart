@@ -20,13 +20,22 @@ abstract class MusicProvider {
 
   Future<AuthCheckResult> verifyAuth();
 
-  Future<List<PlaylistModel>> getFeaturedCategories();
+  Future<List<PlaylistModel>> getFeaturedCategories({int minTracks = 20});
 
-  Future<List<PlaylistModel>> searchPlaylists(String query);
+  Future<List<PlaylistModel>> getFreshDiscoveryBatch({
+    required int batchIndex,
+    int minTracks = 20,
+  });
+
+  Future<List<PlaylistModel>> searchPlaylists(
+    String query, {
+    int minTracks = 20,
+    int pages = 3,
+  });
 
   Future<List<TrackModel>> getPlaylistTracks(
     PlaylistModel playlist, {
-    int limit = 50,
+    int limit = 60,
   });
 
   Future<String?> getStreamUrl(

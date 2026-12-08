@@ -1,0 +1,93 @@
+import 'playlist_model.dart';
+import 'quiz_mode.dart';
+
+enum GameFormat {
+  classic,
+  blitz,
+  survival,
+  roulette;
+
+  String get title => switch (this) {
+        GameFormat.classic => 'Классика',
+        GameFormat.blitz => 'Блиц',
+        GameFormat.survival => 'Выживание',
+        GameFormat.roulette => 'Рулетка',
+      };
+
+  String get description => switch (this) {
+        GameFormat.classic => 'Отрывки 1–5 сек, Припев или Флэш',
+        GameFormat.blitz => 'Трек играет непрерывно — жми быстрее!',
+        GameFormat.survival => '3 жизни, ускорение 5с → 3с → 1с',
+        GameFormat.roulette => 'Случайный микс из разных жанров',
+      };
+}
+
+enum MatchEndCondition {
+  byTracks,
+  byTime;
+
+  String get title => switch (this) {
+        MatchEndCondition.byTracks => 'По трекам',
+        MatchEndCondition.byTime => 'На время',
+      };
+}
+
+enum AnswerStyle {
+  fourOptions,
+  verbal,
+  artistOnly;
+
+  String get title => switch (this) {
+        AnswerStyle.fourOptions => '4 варианта',
+        AnswerStyle.verbal => 'Вслух',
+        AnswerStyle.artistOnly => 'Только артист',
+      };
+}
+
+class MatchConfig {
+  const MatchConfig({
+    this.playlist,
+    required this.format,
+    required this.clipMode,
+    required this.endCondition,
+    required this.trackLimit,
+    required this.timeLimitSeconds,
+    required this.answerStyle,
+    this.isRandomTheme = false,
+  });
+
+  final PlaylistModel? playlist;
+  final GameFormat format;
+  final QuizMode clipMode;
+  final MatchEndCondition endCondition;
+  final int trackLimit; // 0 = бесконечно
+  final int timeLimitSeconds;
+  final AnswerStyle answerStyle;
+  final bool isRandomTheme;
+
+  bool get isTimed =>
+      format == GameFormat.blitz || endCondition == MatchEndCondition.byTime;
+
+  bool get isInfiniteTracks =>
+      !isTimed && (format == GameFormat.survival || trackLimit <= 0);
+
+  String get headerTitle {
+    if (format == GameFormat.roulette) return 'Жанровая рулетка';
+    return playlist?.title ?? 'Случайная тема';
+  }
+
+  String get rulesBadge {
+    final parts = <String>[format.title];
+    if (format != GameFormat.blitz && format != GameFormat.survival) {
+      parts.add(clipMode.title);
+    }
+    if (isTimed) {
+      parts.add('${timeLimitSeconds ~/ 60} мин');
+    } else if (format == GameFormat.survival) {
+      parts.add('3 жизни');
+    } else {
+      parts.add(trackLimit <= 0 ? '∞' : '$trackLimit треков');
+    }
+    return parts.join(' • ');
+  }
+}

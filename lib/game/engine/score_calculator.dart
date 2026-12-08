@@ -37,13 +37,16 @@ class ScoreCalculator {
     required QuizMode mode,
     required int responseTimeMs,
     required bool usedReplay,
+    required int extensionsUsed,
     required bool isManiaActive,
   }) {
-    final base = usedReplay ? (baseScore * 0.85).round() : baseScore;
+    final extensionFactor = (1.0 - extensionsUsed * 0.25).clamp(0.30, 1.0);
+    final replayFactor = usedReplay ? 0.85 : 1.0;
+    final base = (baseScore * extensionFactor * replayFactor).round();
 
     final clampedMs = responseTimeMs.clamp(0, 10000);
     var speedRatio = 1.0 - ((clampedMs - 1200).clamp(0, 8800) / 8800.0);
-    if (usedReplay) speedRatio *= 0.5;
+    if (usedReplay || extensionsUsed > 0) speedRatio *= 0.45;
     final speedBonus = (maxSpeedBonus * speedRatio).round();
 
     final scaled = ((base + speedBonus) * mode.difficultyMultiplier).round();
@@ -53,6 +56,26 @@ class ScoreCalculator {
       totalPoints: scaled * maniaMultiplier,
       basePoints: base,
       speedBonus: speedBonus,
+      maniaMultiplier: maniaMultiplier,
+    );
+  }
+
+  static int potentialBlitzPoints(int elapsedMs) {
+    final clamped = elapsedMs.clamp(0, 25000);
+    final ratio = 1.0 - (clamped / 25000.0);
+    return (60 + 160 * ratio).round();
+  }
+
+  static ScoreBreakdown calculateBlitz({
+    required int elapsedMs,
+    required bool isManiaActive,
+  }) {
+    final pts = potentialBlitzPoints(elapsedMs);
+    final maniaMultiplier = isManiaActive ? 2 : 1;
+    return ScoreBreakdown(
+      totalPoints: pts * maniaMultiplier,
+      basePoints: 60,
+      speedBonus: pts - 60,
       maniaMultiplier: maniaMultiplier,
     );
   }

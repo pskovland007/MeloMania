@@ -9,7 +9,8 @@ enum AudioQualityMode { fastMp3, maximum }
 class SettingsStore extends ChangeNotifier {
   SharedPreferences? _prefs;
 
-  MusicSourceMode sourceMode = MusicSourceMode.yandex;
+  bool yandexEnabled = true;
+  bool qobuzEnabled = false;
   String yandexToken = '';
   String qobuzToken = '';
   String qobuzAppId = '';
@@ -22,6 +23,8 @@ class SettingsStore extends ChangeNotifier {
 
   int tracksPerRound = 10; // 0 = бесконечно
   bool skipIntroSilence = true;
+  bool showOptionCovers = true;
+  int minPlaylistTracks = 20;
   double musicVolume = 0.85;
   double sfxVolume = 0.75;
 
@@ -34,16 +37,30 @@ class SettingsStore extends ChangeNotifier {
   bool autoCheckUpdates = true;
   bool verboseLogging = false;
 
+  MusicSourceMode get sourceMode {
+    if (yandexEnabled && qobuzEnabled) return MusicSourceMode.both;
+    if (qobuzEnabled && !yandexEnabled) return MusicSourceMode.qobuz;
+    return MusicSourceMode.yandex;
+  }
+
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
-    sourceMode = MusicSourceMode.values.firstWhere(
-      (e) => e.name == _prefs?.getString('source_mode'),
-      orElse: () => MusicSourceMode.yandex,
-    );
     yandexToken = _prefs?.getString('yandex_token') ?? '';
     qobuzToken = _prefs?.getString('qobuz_token') ?? '';
     qobuzAppId = _prefs?.getString('qobuz_app_id') ?? '';
     qobuzAppSecret = _prefs?.getString('qobuz_app_secret') ?? '';
+
+    final savedYa = _prefs?.getBool('yandex_enabled');
+    final savedQo = _prefs?.getBool('qobuz_enabled');
+    if (savedYa != null || savedQo != null) {
+      yandexEnabled = savedYa ?? true;
+      qobuzEnabled = savedQo ?? false;
+    } else {
+      final legacy = _prefs?.getString('source_mode') ?? 'yandex';
+      yandexEnabled = legacy == 'yandex' || legacy == 'both';
+      qobuzEnabled = legacy == 'qobuz' || legacy == 'both';
+    }
+
     audioQuality = AudioQualityMode.values.firstWhere(
       (e) => e.name == _prefs?.getString('audio_quality'),
       orElse: () => AudioQualityMode.fastMp3,
@@ -55,6 +72,8 @@ class SettingsStore extends ChangeNotifier {
 
     tracksPerRound = _prefs?.getInt('tracks_per_round') ?? 10;
     skipIntroSilence = _prefs?.getBool('skip_intro_silence') ?? true;
+    showOptionCovers = _prefs?.getBool('show_option_covers') ?? true;
+    minPlaylistTracks = (_prefs?.getInt('min_playlist_tracks') ?? 20).clamp(10, 50);
     musicVolume = _prefs?.getDouble('music_volume') ?? 0.85;
     sfxVolume = _prefs?.getDouble('sfx_volume') ?? 0.75;
 
@@ -69,21 +88,35 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setSourceMode(MusicSourceMode value) async {
-    sourceMode = value;
-    await _prefs?.setString('source_mode', value.name);
+  Future<void> setYandexEnabled(bool value) async {
+    yandexEnabled = value;
+    await _prefs?.setBool('yandex_enabled', value);
+    notifyListeners();
+  }
+
+  Future<void> setQobuzEnabled(bool value) async {
+    qobuzEnabled = value;
+    await _prefs?.setBool('qobuz_enabled', value);
     notifyListeners();
   }
 
   Future<void> setYandexToken(String value) async {
     yandexToken = value.trim();
     await _prefs?.setString('yandex_token', yandexToken);
+    if (yandexToken.isNotEmpty && !yandexEnabled) {
+      yandexEnabled = true;
+      await _prefs?.setBool('yandex_enabled', true);
+    }
     notifyListeners();
   }
 
   Future<void> setQobuzToken(String value) async {
     qobuzToken = value.trim();
     await _prefs?.setString('qobuz_token', qobuzToken);
+    if (qobuzToken.isNotEmpty && !qobuzEnabled) {
+      qobuzEnabled = true;
+      await _prefs?.setBool('qobuz_enabled', true);
+    }
     notifyListeners();
   }
 
@@ -128,6 +161,12 @@ class SettingsStore extends ChangeNotifier {
   Future<void> setSkipIntroSilence(bool value) async {
     skipIntroSilence = value;
     await _prefs?.setBool('skip_intro_silence', value);
+    notifyListeners();
+  }
+
+  Future<void> setShowOptionCovers(bool value) async {
+    showOptionCovers = value;
+    await _prefs?.setBool('show_option_covers', value);
     notifyListeners();
   }
 

@@ -15,13 +15,16 @@ class YandexParser {
     final coverUri = (raw['ogImage'] as String?) ??
         (cover?['uri'] as String?) ??
         ((cover?['itemsUri'] as List<dynamic>?)?.firstOrNull as String?);
+    final likes = (raw['likesCount'] as num?)?.toInt() ?? 0;
+    final tracks = (raw['trackCount'] as num?)?.toInt() ?? 0;
 
     return PlaylistModel(
       id: '${ownerUid ?? '0'}_${playlistKind ?? '0'}',
       title: (raw['title'] as String? ?? 'Плейлист').trim(),
       subtitle: (raw['description'] as String? ?? '').trim(),
       coverUrl: normalizeCover(coverUri),
-      trackCount: (raw['trackCount'] as num?)?.toInt() ?? 0,
+      trackCount: tracks,
+      popularityScore: likes > 0 ? likes : tracks,
       source: MusicSource.yandex,
       kind: kind,
       ownerUid: ownerUid,
