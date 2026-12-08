@@ -96,7 +96,7 @@ class _QuizScreenState extends State<QuizScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 820),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
                 child: Column(
                   children: [
                     QuizTopBar(
@@ -109,7 +109,7 @@ class _QuizScreenState extends State<QuizScreen> {
                       maxLives: _ctrl.stats.maxLives,
                       onBack: () => Navigator.of(context).pop(),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     Expanded(child: _body(t)),
                   ],
                 ),
@@ -173,32 +173,42 @@ class _QuizScreenState extends State<QuizScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ThemedCard(
-          highlightBorder: _ctrl.stats.isManiaActive,
-          padding: const EdgeInsets.all(16),
-          child: revealed
-              ? QuizRevealCard(
-                  track: q.targetTrack,
-                  isCorrect: _ctrl.lastAnswerCorrect ?? false,
-                  breakdown: _ctrl.stats.lastBreakdown,
-                )
-              : ThemeVisualizer(
-                  isPlaying: _ctrl.isAudioPlaying,
-                  progress: _ctrl.clipProgress,
-                  isMania: _ctrl.stats.isManiaActive,
-                  fullAnimations: widget.settings.fullEqualizerAnimations,
-                  statusLabel: status,
-                ),
+        SizedBox(
+          height: 188,
+          child: ThemedCard(
+            highlightBorder: _ctrl.stats.isManiaActive,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Center(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                child: revealed
+                    ? QuizRevealCard(
+                        key: const ValueKey('reveal'),
+                        track: q.targetTrack,
+                        isCorrect: _ctrl.lastAnswerCorrect ?? false,
+                        breakdown: _ctrl.stats.lastBreakdown,
+                      )
+                    : ThemeVisualizer(
+                        key: const ValueKey('viz'),
+                        isPlaying: _ctrl.isAudioPlaying,
+                        progress: _ctrl.clipProgress,
+                        isMania: _ctrl.stats.isManiaActive,
+                        fullAnimations: widget.settings.fullEqualizerAnimations,
+                        statusLabel: status,
+                      ),
+              ),
+            ),
+          ),
         ),
         const SizedBox(height: 10),
         QuizActionRow(controller: _ctrl),
         const SizedBox(height: 10),
-        Expanded(child: _answerArea(q, revealed)),
+        Expanded(child: _answerArea(revealed)),
       ],
     );
   }
 
-  Widget _answerArea(dynamic q, bool revealed) {
+  Widget _answerArea(bool revealed) {
     if (_ctrl.phase == QuizPhase.blitzListening) {
       return BlitzBuzzerPanel(
         elapsedMs: _ctrl.blitzElapsedMs,

@@ -85,7 +85,34 @@ class ClipPlayer {
       );
       return true;
     } catch (e, st) {
-      AppLogger.instance.error('AUDIO', 'Сбой запуска Блиц-трека', e, st);
+      AppLogger.instance.error('AUDIO', 'Сбой запуска непрерывного трека', e, st);
+      return false;
+    }
+  }
+
+  Future<bool> resumeContinuous({
+    required int remainingMs,
+    required int baseElapsedMs,
+    required double volume,
+    required void Function(int totalElapsedMs) onElapsed,
+    required void Function() onEnded,
+  }) async {
+    if (_disposed || _loadedUrl == null) return false;
+    final safeRemaining = remainingMs.clamp(2000, 45000);
+    final session = ++_sessionId;
+    _cancelTimer();
+    try {
+      await _player.setVolume((volume * 100.0).clamp(0.0, 100.0));
+      await _player.play();
+      _startWindow(
+        session,
+        safeRemaining,
+        (progress) => onElapsed(baseElapsedMs + (progress * safeRemaining).round()),
+        onEnded,
+      );
+      return true;
+    } catch (e) {
+      AppLogger.instance.warn('AUDIO', 'Сбой продолжения трека: $e');
       return false;
     }
   }

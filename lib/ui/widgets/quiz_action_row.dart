@@ -14,44 +14,46 @@ class QuizActionRow extends StatelessWidget {
     final showFinish = (controller.config.isInfiniteTracks || controller.config.isTimed) &&
         controller.stats.answeredCount > 0;
 
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        if (!revealed && !controller.isBlitz) ...[
-          FilledButton.tonalIcon(
-            onPressed: controller.canExtend ? controller.extendClip : null,
-            icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
-            label: Text(
-              controller.extensionsUsed > 0
-                  ? '${controller.activeClipMode.extendLabel} (${controller.extensionsUsed}/${QuizController.maxExtensionsPerTrack})'
-                  : controller.activeClipMode.extendLabel,
+    return SizedBox(
+      height: 44,
+      child: Row(
+        children: [
+          if (!revealed && !controller.isBlitz) ...[
+            FilledButton.tonalIcon(
+              onPressed: controller.canExtend ? controller.extendClip : null,
+              icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+              label: Text(
+                controller.extensionsUsed > 0
+                    ? '${controller.activeClipMode.extendLabel} (${controller.extensionsUsed}/${QuizController.maxExtensionsPerTrack})'
+                    : controller.activeClipMode.extendLabel,
+              ),
             ),
-          ),
-          OutlinedButton.icon(
-            onPressed: controller.isAudioPlaying ? null : controller.replayClip,
-            icon: const Icon(Icons.replay_rounded, size: 17),
-            label: const Text('Повтор'),
-          ),
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              onPressed: controller.isAudioPlaying ? null : controller.replayClip,
+              icon: const Icon(Icons.replay_rounded, size: 17),
+              label: const Text('Повтор'),
+            ),
+          ],
+          if (revealed)
+            FilledButton.icon(
+              onPressed: controller.nextRound,
+              style: FilledButton.styleFrom(
+                backgroundColor: t.accentPrimary,
+                foregroundColor: Colors.black,
+              ),
+              icon: const Icon(Icons.skip_next_rounded),
+              label: const Text('Следующий трек', style: TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          const Spacer(),
+          if (showFinish)
+            TextButton.icon(
+              onPressed: controller.finishEarly,
+              icon: const Icon(Icons.flag_rounded, size: 17),
+              label: const Text('Итоги'),
+            ),
         ],
-        if (revealed)
-          FilledButton.icon(
-            onPressed: controller.nextRound,
-            style: FilledButton.styleFrom(
-              backgroundColor: t.accentPrimary,
-              foregroundColor: Colors.black,
-            ),
-            icon: const Icon(Icons.skip_next_rounded),
-            label: const Text('Следующий трек', style: TextStyle(fontWeight: FontWeight.w800)),
-          ),
-        if (showFinish)
-          TextButton.icon(
-            onPressed: controller.finishEarly,
-            icon: const Icon(Icons.flag_rounded, size: 17),
-            label: const Text('Итоги'),
-          ),
-      ],
+      ),
     );
   }
 }

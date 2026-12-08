@@ -1,0 +1,86 @@
+import 'match_config.dart';
+import 'playlist_model.dart';
+import 'quiz_mode.dart';
+
+enum DuelThemeSource {
+  selected,
+  draft5to1,
+  randomTheme,
+  roulette;
+
+  String get title => switch (this) {
+        DuelThemeSource.selected => 'Выбранная',
+        DuelThemeSource.draft5to1 => 'Отсев 5 → 1',
+        DuelThemeSource.randomTheme => 'Случайная',
+        DuelThemeSource.roulette => 'Рулетка',
+      };
+}
+
+class DuelConfig {
+  const DuelConfig({
+    this.playlist,
+    required this.themeSource,
+    required this.isBlitz,
+    required this.clipMode,
+    required this.endCondition,
+    required this.trackLimit,
+    required this.timeLimitSeconds,
+    required this.answerStyle,
+    this.player1Name = 'Игрок 1',
+    this.player2Name = 'Игрок 2',
+  });
+
+  final PlaylistModel? playlist;
+  final DuelThemeSource themeSource;
+  final bool isBlitz;
+  final QuizMode clipMode;
+  final MatchEndCondition endCondition;
+  final int trackLimit;
+  final int timeLimitSeconds;
+  final AnswerStyle answerStyle;
+  final String player1Name;
+  final String player2Name;
+
+  bool get isTimed => isBlitz || endCondition == MatchEndCondition.byTime;
+  bool get isRoulette => themeSource == DuelThemeSource.roulette;
+
+  DuelConfig copyWith({PlaylistModel? playlist, DuelThemeSource? themeSource}) {
+    return DuelConfig(
+      playlist: playlist ?? this.playlist,
+      themeSource: themeSource ?? this.themeSource,
+      isBlitz: isBlitz,
+      clipMode: clipMode,
+      endCondition: endCondition,
+      trackLimit: trackLimit,
+      timeLimitSeconds: timeLimitSeconds,
+      answerStyle: answerStyle,
+      player1Name: player1Name,
+      player2Name: player2Name,
+    );
+  }
+
+  MatchConfig toTrackQueueConfig() {
+    return MatchConfig(
+      playlist: playlist,
+      format: isRoulette
+          ? GameFormat.roulette
+          : (isBlitz ? GameFormat.blitz : GameFormat.classic),
+      clipMode: clipMode,
+      endCondition: endCondition,
+      trackLimit: trackLimit,
+      timeLimitSeconds: timeLimitSeconds,
+      answerStyle: answerStyle,
+      isRandomTheme: themeSource == DuelThemeSource.randomTheme && playlist == null,
+    );
+  }
+
+  String get rulesBadge {
+    final parts = <String>[
+      isBlitz ? 'Блиц' : 'Дуэль',
+      if (isRoulette) 'Рулетка',
+      if (isTimed) '${timeLimitSeconds ~/ 60} мин' else '$trackLimit треков',
+      answerStyle.title,
+    ];
+    return parts.join(' • ');
+  }
+}

@@ -106,12 +106,13 @@ set "EXE=${AppConfig.windowsExeName}"
 :waitloop
 tasklist /FI "PID eq %PID%" 2>NUL | find /I "%PID%" >NUL
 if "%ERRORLEVEL%"=="0" (
-  timeout /t 1 /nobreak >nul
+  ping 127.0.0.1 -n 2 >nul
   goto waitloop
 )
 
 if exist "%EXTRACT%" rmdir /s /q "%EXTRACT%"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Expand-Archive -LiteralPath '%ZIP%' -DestinationPath '%EXTRACT%' -Force"
+mkdir "%EXTRACT%"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "try { Expand-Archive -LiteralPath '%ZIP%' -DestinationPath '%EXTRACT%' -Force -ErrorAction Stop } catch { Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory('%ZIP%', '%EXTRACT%') }"
 xcopy "%EXTRACT%\\*" "%APPDIR%\\" /E /Y /I /Q >nul
 rmdir /s /q "%EXTRACT%"
 del /f /q "%ZIP%" >nul 2>&1

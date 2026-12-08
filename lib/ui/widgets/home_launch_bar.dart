@@ -10,12 +10,14 @@ class HomeLaunchBar extends StatelessWidget {
     required this.selectedPlaylist,
     required this.mode,
     required this.onStartSolo,
+    required this.onOpenDuel,
     required this.onOpenLobby,
   });
 
   final PlaylistModel? selectedPlaylist;
   final QuizMode mode;
   final VoidCallback onStartSolo;
+  final VoidCallback onOpenDuel;
   final VoidCallback onOpenLobby;
 
   @override
@@ -28,7 +30,7 @@ class HomeLaunchBar extends StatelessWidget {
       width: double.infinity,
       child: ThemedCard(
         highlightBorder: canStart,
-        padding: const EdgeInsets.fromLTRB(14, 11, 14, 12),
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -73,22 +75,29 @@ class HomeLaunchBar extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(vertical: 12),
                     ),
                     icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                    label: const Text(
-                      'Играть Соло',
-                      style: TextStyle(fontWeight: FontWeight.w800),
-                    ),
+                    label: const Text('Соло', style: TextStyle(fontWeight: FontWeight.w800)),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
-                  flex: 2,
-                  child: OutlinedButton.icon(
-                    onPressed: canStart ? onOpenLobby : null,
-                    style: OutlinedButton.styleFrom(
+                  flex: 3,
+                  child: FilledButton.tonalIcon(
+                    onPressed: onOpenDuel,
+                    style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 12),
                     ),
-                    icon: const Icon(Icons.tune_rounded, size: 18),
-                    label: const Text('Режимы'),
+                    icon: const Icon(Icons.people_alt_rounded, size: 18),
+                    label: const Text('Дуэль', style: TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 46,
+                  height: 44,
+                  child: OutlinedButton(
+                    onPressed: canStart ? onOpenLobby : null,
+                    style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
+                    child: const Icon(Icons.tune_rounded, size: 19),
                   ),
                 ),
               ],

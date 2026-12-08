@@ -12,6 +12,7 @@ import '../widgets/home_quick_strip.dart';
 import '../widgets/mode_selector.dart';
 import '../widgets/playlist_tracks_sheet.dart';
 import '../widgets/themed_background.dart';
+import 'duel_lobby_screen.dart';
 import 'match_lobby_screen.dart';
 import 'quiz_screen.dart';
 import 'settings/settings_screen.dart';
@@ -105,10 +106,21 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) _loadCategories(freshBatch: false);
   }
 
-  void _launch(MatchConfig config) {
+  void _launchSolo(MatchConfig config) {
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => QuizScreen(
         config: config,
+        settings: widget.settings,
+        registry: widget.registry,
+      ),
+    ));
+  }
+
+  void _openDuelLobby() {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => DuelLobbyScreen(
+        initialPlaylist: _selectedPlaylist,
+        initialMode: _selectedMode,
         settings: widget.settings,
         registry: widget.registry,
       ),
@@ -150,7 +162,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (hasSources) ...[
                       const SizedBox(height: 10),
                       HomeQuickStrip(
-                        onQuickRandom: () => _launch(MatchConfig(
+                        onQuickRandom: () => _launchSolo(MatchConfig(
                           format: GameFormat.classic,
                           clipMode: _selectedMode,
                           endCondition: MatchEndCondition.byTracks,
@@ -159,7 +171,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           answerStyle: AnswerStyle.fourOptions,
                           isRandomTheme: true,
                         )),
-                        onQuickBlitz: () => _launch(MatchConfig(
+                        onQuickBlitz: () => _launchSolo(MatchConfig(
                           playlist: _selectedPlaylist,
                           format: GameFormat.blitz,
                           clipMode: _selectedMode,
@@ -169,7 +181,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           answerStyle: AnswerStyle.fourOptions,
                           isRandomTheme: _selectedPlaylist == null,
                         )),
-                        onQuickSurvival: () => _launch(MatchConfig(
+                        onQuickSurvival: () => _launchSolo(MatchConfig(
                           playlist: _selectedPlaylist,
                           format: GameFormat.survival,
                           clipMode: QuizMode.intro5s,
@@ -179,7 +191,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           answerStyle: AnswerStyle.fourOptions,
                           isRandomTheme: _selectedPlaylist == null,
                         )),
-                        onQuickRoulette: () => _launch(MatchConfig(
+                        onQuickRoulette: () => _launchSolo(MatchConfig(
                           format: GameFormat.roulette,
                           clipMode: _selectedMode,
                           endCondition: MatchEndCondition.byTracks,
@@ -219,7 +231,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         mode: _selectedMode,
                         onStartSolo: () {
                           if (_selectedPlaylist == null) return;
-                          _launch(MatchConfig(
+                          _launchSolo(MatchConfig(
                             playlist: _selectedPlaylist,
                             format: GameFormat.classic,
                             clipMode: _selectedMode,
@@ -229,6 +241,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             answerStyle: AnswerStyle.fourOptions,
                           ));
                         },
+                        onOpenDuel: _openDuelLobby,
                         onOpenLobby: () => Navigator.of(context).push(MaterialPageRoute<void>(
                           builder: (_) => MatchLobbyScreen(
                             initialPlaylist: _selectedPlaylist,
