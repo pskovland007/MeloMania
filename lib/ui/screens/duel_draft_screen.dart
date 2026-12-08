@@ -8,6 +8,7 @@ import '../../data/providers/provider_registry.dart';
 import '../../data/providers/theme_generator.dart';
 import '../widgets/themed_background.dart';
 import 'duel_screen.dart';
+import 'wifi_buzzers_lobby_screen.dart';
 
 class DuelDraftScreen extends StatefulWidget {
   const DuelDraftScreen({
@@ -81,17 +82,24 @@ class _DuelDraftScreenState extends State<DuelDraftScreen> {
     final remaining = _candidates.where((c) => !_bannedKeys.contains(c.uniqueKey)).toList();
     if (remaining.length == 1) {
       final winner = remaining.first;
+      final nextConfig = widget.config.copyWith(
+        playlist: winner,
+        themeSource: DuelThemeSource.selected,
+      );
       Future<void>.delayed(const Duration(milliseconds: 650), () {
         if (!mounted) return;
         Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
-          builder: (_) => DuelScreen(
-            config: widget.config.copyWith(
-              playlist: winner,
-              themeSource: DuelThemeSource.selected,
-            ),
-            settings: widget.settings,
-            registry: widget.registry,
-          ),
+          builder: (_) => nextConfig.isWifiMode
+              ? WifiBuzzersLobbyScreen(
+                  config: nextConfig,
+                  settings: widget.settings,
+                  registry: widget.registry,
+                )
+              : DuelScreen(
+                  config: nextConfig,
+                  settings: widget.settings,
+                  registry: widget.registry,
+                ),
         ));
       });
     }
@@ -142,7 +150,7 @@ class _DuelDraftScreenState extends State<DuelDraftScreen> {
                                 Expanded(
                                   child: Text(
                                     remainingCount <= 1
-                                        ? 'Тема выбрана! Запускаем дуэль...'
+                                        ? 'Тема выбрана! Переходим к матчу...'
                                         : '$turnName — вычеркни 1 нелюбимую тему',
                                     style: TextStyle(
                                       color: t.textPrimary,

@@ -4,7 +4,7 @@ class AppConfig {
   static const String appName = 'MeloMania';
   static const String duelName = 'MeloDuel';
   static const String slogan = 'Угадай с первой секунды';
-  static const String appVersion = '0.0.5';
+  static const String appVersion = '0.0.6';
 
   static const String githubOwner = 'pskovland007';
   static const String githubRepo = 'MeloMania';

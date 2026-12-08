@@ -9,6 +9,7 @@ import '../../data/providers/provider_registry.dart';
 import '../widgets/themed_background.dart';
 import 'duel_draft_screen.dart';
 import 'duel_screen.dart';
+import 'wifi_buzzers_lobby_screen.dart';
 
 class DuelLobbyScreen extends StatefulWidget {
   const DuelLobbyScreen({
@@ -29,9 +30,10 @@ class DuelLobbyScreen extends StatefulWidget {
 }
 
 class _DuelLobbyScreenState extends State<DuelLobbyScreen> {
-  final _p1Ctrl = TextEditingController(text: 'Игрок 1');
-  final _p2Ctrl = TextEditingController(text: 'Игрок 2');
+  final _p1Ctrl = TextEditingController(text: 'Красная');
+  final _p2Ctrl = TextEditingController(text: 'Синяя');
 
+  DuelInputMode _inputMode = DuelInputMode.singleDevice;
   late DuelThemeSource _themeSource;
   bool _isBlitz = false;
   MatchEndCondition _endCondition = MatchEndCondition.byTracks;
@@ -56,8 +58,8 @@ class _DuelLobbyScreenState extends State<DuelLobbyScreen> {
   }
 
   void _startDuel() {
-    final p1Name = _p1Ctrl.text.trim().isEmpty ? 'Игрок 1' : _p1Ctrl.text.trim();
-    final p2Name = _p2Ctrl.text.trim().isEmpty ? 'Игрок 2' : _p2Ctrl.text.trim();
+    final p1Name = _p1Ctrl.text.trim().isEmpty ? 'Красная' : _p1Ctrl.text.trim();
+    final p2Name = _p2Ctrl.text.trim().isEmpty ? 'Синяя' : _p2Ctrl.text.trim();
 
     final config = DuelConfig(
       playlist: _themeSource == DuelThemeSource.selected ? widget.initialPlaylist : null,
@@ -68,6 +70,7 @@ class _DuelLobbyScreenState extends State<DuelLobbyScreen> {
       trackLimit: _trackLimit,
       timeLimitSeconds: _timeLimitSeconds,
       answerStyle: _answerStyle,
+      inputMode: _inputMode,
       player1Name: p1Name,
       player2Name: p2Name,
     );
@@ -84,11 +87,17 @@ class _DuelLobbyScreenState extends State<DuelLobbyScreen> {
     }
 
     Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
-      builder: (_) => DuelScreen(
-        config: config,
-        settings: widget.settings,
-        registry: widget.registry,
-      ),
+      builder: (_) => config.isWifiMode
+          ? WifiBuzzersLobbyScreen(
+              config: config,
+              settings: widget.settings,
+              registry: widget.registry,
+            )
+          : DuelScreen(
+              config: config,
+              settings: widget.settings,
+              registry: widget.registry,
+            ),
     ));
   }
 
@@ -96,6 +105,11 @@ class _DuelLobbyScreenState extends State<DuelLobbyScreen> {
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
     final showTimer = _isBlitz || _endCondition == MatchEndCondition.byTime;
+    final buttonText = _themeSource == DuelThemeSource.draft5to1
+        ? 'ПЕРЕЙТИ К ОТСЕВУ 5 → 1'
+        : (_inputMode == DuelInputMode.wifiBuzzers
+            ? 'ПОДКЛЮЧИТЬ КНОПКИ ПО WI-FI'
+            : 'НАЧАТЬ MELODUEL');
 
     return Scaffold(
       extendBodyBehindAppBar: true,
@@ -115,7 +129,46 @@ class _DuelLobbyScreenState extends State<DuelLobbyScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('Игроки',
+                              Text('Управление',
+                                  style: TextStyle(
+                                      color: t.textPrimary, fontWeight: FontWeight.w800)),
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                width: double.infinity,
+                                child: SegmentedButton<DuelInputMode>(
+                                  segments: const [
+                                    ButtonSegment(
+                                      value: DuelInputMode.singleDevice,
+                                      icon: Icon(Icons.smartphone_rounded, size: 17),
+                                      label: Text('Один экран'),
+                                    ),
+                                    ButtonSegment(
+                                      value: DuelInputMode.wifiBuzzers,
+                                      icon: Icon(Icons.qr_code_2_rounded, size: 17),
+                                      label: Text('Кнопки Wi-Fi'),
+                                    ),
+                                  ],
+                                  selected: {_inputMode},
+                                  onSelectionChanged: (s) =>
+                                      setState(() => _inputMode = s.first),
+                                ),
+                              ),
+                              if (_inputMode == DuelInputMode.wifiBuzzers) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Это устройство воспроизводит музыку, а другие смартфоны становятся Красной и Синей кнопками через QR-код.',
+                                  style: TextStyle(color: t.textSecondary, fontSize: 12),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        ThemedCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Команды / Игроки',
                                   style: TextStyle(
                                       color: t.textPrimary, fontWeight: FontWeight.w800)),
                               const SizedBox(height: 10),
@@ -126,7 +179,7 @@ class _DuelLobbyScreenState extends State<DuelLobbyScreen> {
                                       controller: _p1Ctrl,
                                       decoration: const InputDecoration(
                                         isDense: true,
-                                        labelText: 'Красный',
+                                        labelText: 'Красная',
                                       ),
                                     ),
                                   ),
@@ -136,7 +189,7 @@ class _DuelLobbyScreenState extends State<DuelLobbyScreen> {
                                       controller: _p2Ctrl,
                                       decoration: const InputDecoration(
                                         isDense: true,
-                                        labelText: 'Синий',
+                                        labelText: 'Синяя',
                                       ),
                                     ),
                                   ),
@@ -266,11 +319,13 @@ class _DuelLobbyScreenState extends State<DuelLobbyScreen> {
                           foregroundColor: Colors.black,
                           padding: const EdgeInsets.symmetric(vertical: 15),
                         ),
-                        icon: const Icon(Icons.sports_esports_rounded),
+                        icon: Icon(
+                          _inputMode == DuelInputMode.wifiBuzzers
+                              ? Icons.qr_code_2_rounded
+                              : Icons.sports_esports_rounded,
+                        ),
                         label: Text(
-                          _themeSource == DuelThemeSource.draft5to1
-                              ? 'ПЕРЕЙТИ К ОТСЕВУ 5 → 1'
-                              : 'НАЧАТЬ MELODUEL',
+                          buttonText,
                           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900),
                         ),
                       ),

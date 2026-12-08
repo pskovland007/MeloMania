@@ -16,6 +16,16 @@ enum DuelThemeSource {
       };
 }
 
+enum DuelInputMode {
+  singleDevice,
+  wifiBuzzers;
+
+  String get title => switch (this) {
+        DuelInputMode.singleDevice => 'На одном экране',
+        DuelInputMode.wifiBuzzers => 'Кнопки по Wi-Fi',
+      };
+}
+
 class DuelConfig {
   const DuelConfig({
     this.playlist,
@@ -26,6 +36,7 @@ class DuelConfig {
     required this.trackLimit,
     required this.timeLimitSeconds,
     required this.answerStyle,
+    this.inputMode = DuelInputMode.singleDevice,
     this.player1Name = 'Игрок 1',
     this.player2Name = 'Игрок 2',
   });
@@ -38,13 +49,19 @@ class DuelConfig {
   final int trackLimit;
   final int timeLimitSeconds;
   final AnswerStyle answerStyle;
+  final DuelInputMode inputMode;
   final String player1Name;
   final String player2Name;
 
   bool get isTimed => isBlitz || endCondition == MatchEndCondition.byTime;
   bool get isRoulette => themeSource == DuelThemeSource.roulette;
+  bool get isWifiMode => inputMode == DuelInputMode.wifiBuzzers;
 
-  DuelConfig copyWith({PlaylistModel? playlist, DuelThemeSource? themeSource}) {
+  DuelConfig copyWith({
+    PlaylistModel? playlist,
+    DuelThemeSource? themeSource,
+    DuelInputMode? inputMode,
+  }) {
     return DuelConfig(
       playlist: playlist ?? this.playlist,
       themeSource: themeSource ?? this.themeSource,
@@ -54,6 +71,7 @@ class DuelConfig {
       trackLimit: trackLimit,
       timeLimitSeconds: timeLimitSeconds,
       answerStyle: answerStyle,
+      inputMode: inputMode ?? this.inputMode,
       player1Name: player1Name,
       player2Name: player2Name,
     );
@@ -76,6 +94,7 @@ class DuelConfig {
 
   String get rulesBadge {
     final parts = <String>[
+      if (isWifiMode) 'Wi-Fi',
       isBlitz ? 'Блиц' : 'Дуэль',
       if (isRoulette) 'Рулетка',
       if (isTimed) '${timeLimitSeconds ~/ 60} мин' else '$trackLimit треков',
