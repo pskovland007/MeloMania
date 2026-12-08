@@ -1,5 +1,18 @@
 import '../../data/models/quiz_mode.dart';
+import '../../data/models/track_model.dart';
 import 'score_calculator.dart';
+
+class RoundTrackRecord {
+  const RoundTrackRecord({
+    required this.track,
+    required this.isCorrect,
+    required this.pointsEarned,
+  });
+
+  final TrackModel track;
+  final bool isCorrect;
+  final int pointsEarned;
+}
 
 class QuizStats {
   QuizStats({int initialLives = 3})
@@ -16,6 +29,7 @@ class QuizStats {
   int maniaActivations = 0;
   int skippedTracksCount = 0;
   ScoreBreakdown? lastBreakdown;
+  final List<RoundTrackRecord> history = [];
 
   bool get isManiaActive => currentStreak >= ScoreCalculator.maniaStreakThreshold;
   double get accuracyPercent =>
@@ -29,12 +43,16 @@ class QuizStats {
     required int extensionsUsed,
     required bool isSurvival,
     bool isBlitz = false,
+    TrackModel? track,
   }) {
     answeredCount++;
     if (!isCorrect) {
       currentStreak = 0;
       lastBreakdown = null;
       if (isSurvival && livesRemaining > 0) livesRemaining--;
+      if (track != null) {
+        history.add(RoundTrackRecord(track: track, isCorrect: false, pointsEarned: 0));
+      }
       return false;
     }
 
@@ -56,7 +74,11 @@ class QuizStats {
             extensionsUsed: extensionsUsed,
             isManiaActive: isManiaActive,
           );
-    score += lastBreakdown!.totalPoints;
+    final pts = lastBreakdown!.totalPoints;
+    score += pts;
+    if (track != null) {
+      history.add(RoundTrackRecord(track: track, isCorrect: true, pointsEarned: pts));
+    }
     return enteredMania;
   }
 }

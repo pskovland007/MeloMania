@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme_tokens.dart';
 import '../../data/models/match_config.dart';
@@ -5,7 +6,7 @@ import '../../data/models/track_model.dart';
 
 enum AnswerVisualState { idle, correct, wrong, dimmed }
 
-class AnswerButton extends StatelessWidget {
+class AnswerButton extends StatefulWidget {
   const AnswerButton({
     super.key,
     required this.index,
@@ -26,52 +27,85 @@ class AnswerButton extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
+  State<AnswerButton> createState() => _AnswerButtonState();
+}
+
+class _AnswerButtonState extends State<AnswerButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _fxCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _fxCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 360),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant AnswerButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.state != widget.state &&
+        (widget.state == AnswerVisualState.wrong ||
+            widget.state == AnswerVisualState.correct)) {
+      _fxCtrl.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _fxCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
-    final letter = String.fromCharCode(65 + index);
-    final artistOnly = answerStyle == AnswerStyle.artistOnly;
+    final letter = String.fromCharCode(65 + widget.index);
+    final artistOnly = widget.answerStyle == AnswerStyle.artistOnly;
 
-    final bgColor = switch (state) {
+    final bgColor = switch (widget.state) {
       AnswerVisualState.correct => t.success.withValues(alpha: 0.22),
       AnswerVisualState.wrong => t.danger.withValues(alpha: 0.22),
       AnswerVisualState.dimmed => t.surface.withValues(alpha: 0.45),
       AnswerVisualState.idle => t.surface,
     };
 
-    final borderColor = switch (state) {
+    final borderColor = switch (widget.state) {
       AnswerVisualState.correct => t.success,
       AnswerVisualState.wrong => t.danger,
       AnswerVisualState.dimmed => t.cardBorder.withValues(alpha: 0.35),
       AnswerVisualState.idle => t.cardBorder,
     };
 
-    final trailingIcon = switch (state) {
+    final trailingIcon = switch (widget.state) {
       AnswerVisualState.correct => Icon(Icons.check_circle_rounded, color: t.success),
       AnswerVisualState.wrong => Icon(Icons.cancel_rounded, color: t.danger),
       _ => null,
     };
 
-    return InkWell(
-      onTap: onTap,
+    final card = InkWell(
+      onTap: widget.onTap,
       borderRadius: BorderRadius.circular(t.buttonRadius),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: EdgeInsets.symmetric(horizontal: 10, vertical: largeFont ? 11 : 8),
+        padding: EdgeInsets.symmetric(horizontal: 10, vertical: widget.largeFont ? 11 : 8),
         decoration: BoxDecoration(
           color: bgColor,
           borderRadius: BorderRadius.circular(t.buttonRadius),
           border: Border.all(
             color: borderColor,
-            width: state == AnswerVisualState.idle ? 1.0 : 1.7,
+            width: widget.state == AnswerVisualState.idle ? 1.0 : 1.7,
           ),
         ),
         child: Row(
           children: [
             _LeadingArtwork(
               letter: letter,
-              coverUrl: showCover && !artistOnly ? track.coverUrl : null,
+              coverUrl: widget.showCover && !artistOnly ? widget.track.coverUrl : null,
               borderColor: borderColor,
-              dimmed: state == AnswerVisualState.dimmed,
+              dimmed: widget.state == AnswerVisualState.dimmed,
               tokens: t,
             ),
             const SizedBox(width: 11),
@@ -81,26 +115,26 @@ class AnswerButton extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(
-                    artistOnly ? track.artist : track.title,
+                    artistOnly ? widget.track.artist : widget.track.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: state == AnswerVisualState.dimmed
+                      color: widget.state == AnswerVisualState.dimmed
                           ? t.textSecondary
                           : t.textPrimary,
-                      fontSize: largeFont ? 16 : 14,
+                      fontSize: widget.largeFont ? 16 : 14,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   if (!artistOnly) ...[
                     const SizedBox(height: 2),
                     Text(
-                      track.artist,
+                      widget.track.artist,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: t.textSecondary,
-                        fontSize: largeFont ? 13.5 : 12,
+                        fontSize: widget.largeFont ? 13.5 : 12,
                       ),
                     ),
                   ],
@@ -114,6 +148,22 @@ class AnswerButton extends StatelessWidget {
           ],
         ),
       ),
+    );
+
+    return AnimatedBuilder(
+      animation: _fxCtrl,
+      builder: (_, child) {
+        if (widget.state == AnswerVisualState.wrong && _fxCtrl.isAnimating) {
+          final dx = sin(_fxCtrl.value * pi * 5) * (1.0 - _fxCtrl.value) * 9.0;
+          return Transform.translate(offset: Offset(dx, 0), child: child);
+        }
+        if (widget.state == AnswerVisualState.correct && _fxCtrl.isAnimating) {
+          final s = 1.0 + sin(_fxCtrl.value * pi) * 0.025;
+          return Transform.scale(scale: s, child: child);
+        }
+        return child!;
+      },
+      child: card,
     );
   }
 }

@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import '../../core/logger/app_logger.dart';
 import '../../core/storage/settings_store.dart';
 import '../../data/models/duel_config.dart';
@@ -36,7 +38,10 @@ class DuelController extends ChangeNotifier {
     if (config.isTimed) {
       _matchTimer = MatchTimer(
         totalSeconds: config.timeLimitSeconds,
-        onTick: (_) => notifyListeners(),
+        onTick: (sec) {
+          if (!_disposed && sec > 0 && sec <= 10) _sfxPlayer.play(SfxType.tick);
+          notifyListeners();
+        },
         onExpired: _onMatchExpired,
       );
     }
@@ -71,6 +76,7 @@ class DuelController extends ChangeNotifier {
   int countdownValue = 3;
   int trackElapsedMs = 0;
   int answerRemainingMs = 0;
+  int _lastAnswerTickSec = 99;
   bool verbalAnswerShown = false;
   bool isPaused = false;
 
@@ -107,11 +113,11 @@ class DuelController extends ChangeNotifier {
     if (_disposed || isPaused) return;
     final player = statsOf(playerId);
 
-    // Фальстарт во время предстартового отсчёта 3-2-1
     if (phase == DuelPhase.countdown) {
       if (!player.isFrozenNow) {
         player.falseStartUntil =
             DateTime.now().add(const Duration(milliseconds: _falseStartFreezeMs));
+        if (Platform.isAndroid) HapticFeedback.vibrate();
         _sfxPlayer.play(SfxType.wrong);
         _startFreezeTicker();
         notifyListeners();
@@ -119,13 +125,13 @@ class DuelController extends ChangeNotifier {
       return;
     }
 
-    // Атомарная блокировка: принимаем строго первое нажатие в фазе listening
     if (phase != DuelPhase.listening) return;
     if (player.lockedOutForTrack || player.isFrozenNow) return;
 
     activeResponder = playerId;
     verbalAnswerShown = false;
     _clipPlayer.pause();
+    if (Platform.isAndroid) HapticFeedback.mediumImpact();
     _sfxPlayer.play(SfxType.buzzer);
 
     if (config.answerStyle == AnswerStyle.verbal) {
@@ -134,6 +140,7 @@ class DuelController extends ChangeNotifier {
     }
 
     answerRemainingMs = settings.duelAnswerSeconds * 1000;
+    _lastAnswerTickSec = settings.duelAnswerSeconds + 1;
     _setPhase(DuelPhase.answering);
     _startAnswerCountdown();
   }
@@ -208,6 +215,9 @@ class DuelController extends ChangeNotifier {
       if (opponent.lockedOutForTrack) player.stealsCount++;
 
       opponent.streak = 0;
+      if (Platform.isAndroid) {
+        player.streak >= 3 ? HapticFeedback.heavyImpact() : HapticFeedback.lightImpact();
+      }
       _sfxPlayer.play(player.streak >= 3 ? SfxType.combo : SfxType.correct);
       lastOutcome = DuelOutcomeBanner(
         winner: playerId,
@@ -220,17 +230,16 @@ class DuelController extends ChangeNotifier {
       return;
     }
 
-    // Ошибка или вышло время
     player.wrongCount++;
     player.streak = 0;
     player.lockedOutForTrack = true;
     if (settings.duelErrorPenalty) {
       player.score = (player.score - _errorPenalty).clamp(0, 999999);
     }
+    if (Platform.isAndroid) HapticFeedback.vibrate();
     _sfxPlayer.play(SfxType.wrong);
     activeResponder = null;
 
-    // Если ошиблись оба — показываем правильный ответ и идём дальше
     if (opponent.lockedOutForTrack) {
       lastOutcome = const DuelOutcomeBanner(
         winner: null,
@@ -241,7 +250,6 @@ class DuelController extends ChangeNotifier {
       return;
     }
 
-    // Перехват хода: музыка продолжает играть для соперника
     _setPhase(DuelPhase.listening);
     _resumeTrackListening();
   }
@@ -312,6 +320,7 @@ class DuelController extends ChangeNotifier {
 
       countdownValue = 3;
       _setPhase(DuelPhase.countdown);
+      _sfxPlayer.play(SfxType.tick);
       _runCountdown();
       return;
     }
@@ -334,6 +343,7 @@ class DuelController extends ChangeNotifier {
         timer.cancel();
         _beginTrackListening();
       } else {
+        _sfxPlayer.play(SfxType.tick);
         notifyListeners();
       }
     });
@@ -411,6 +421,11 @@ class DuelController extends ChangeNotifier {
         return;
       }
       answerRemainingMs -= 100;
+      final secLeft = (answerRemainingMs / 1000.0).ceil();
+      if (secLeft > 0 && secLeft <= 3 && secLeft < _lastAnswerTickSec) {
+        _lastAnswerTickSec = secLeft;
+        _sfxPlayer.play(SfxType.tick);
+      }
       if (answerRemainingMs <= 0) {
         answerRemainingMs = 0;
         timer.cancel();

@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import '../../core/storage/settings_store.dart';
 import '../../data/models/match_config.dart';
 import '../../data/models/quiz_mode.dart';
@@ -49,7 +51,7 @@ class QuizController extends ChangeNotifier {
     if (config.isTimed) {
       _matchTimer = MatchTimer(
         totalSeconds: config.timeLimitSeconds,
-        onTick: (_) => notifyListeners(),
+        onTick: _onTimerTick,
         onExpired: _onMatchTimeExpired,
       );
     }
@@ -94,6 +96,10 @@ class QuizController extends ChangeNotifier {
       phase == QuizPhase.awaitingAnswer;
   String get resolvedTitle => _queue.resolvedTitle;
   String? get timerLabel => _matchTimer?.formatted;
+  bool get isLowTime =>
+      _matchTimer != null &&
+      _matchTimer!.remainingSeconds > 0 &&
+      _matchTimer!.remainingSeconds <= 10;
 
   QuizMode get activeClipMode {
     if (!isSurvival) return config.clipMode;
@@ -116,6 +122,7 @@ class QuizController extends ChangeNotifier {
 
   Future<void> extendClip() async {
     if (!canExtend) return;
+    _hapticLight();
     extensionsUsed++;
     clipProgress = 0.0;
     _setPhase(QuizPhase.playingClip);
@@ -132,6 +139,7 @@ class QuizController extends ChangeNotifier {
     if (isBlitz || (phase != QuizPhase.awaitingAnswer && phase != QuizPhase.playingClip)) {
       return;
     }
+    _hapticLight();
     usedReplay = true;
     clipProgress = 0.0;
     _setPhase(QuizPhase.playingClip);
@@ -145,6 +153,7 @@ class QuizController extends ChangeNotifier {
 
   Future<void> buzzBlitz() async {
     if (phase != QuizPhase.blitzListening) return;
+    _hapticMedium();
     await _clipPlayer.pause();
     _sfxPlayer.play(SfxType.buzzer);
     _setPhase(
@@ -160,6 +169,7 @@ class QuizController extends ChangeNotifier {
         phase != QuizPhase.blitzListening) {
       return;
     }
+    _hapticLight();
     await _clipPlayer.pause();
     _setPhase(QuizPhase.verbalReveal);
   }
@@ -199,10 +209,16 @@ class QuizController extends ChangeNotifier {
       extensionsUsed: extensionsUsed,
       isSurvival: isSurvival,
       isBlitz: isBlitz,
+      track: q.targetTrack,
     );
-    _sfxPlayer.play(
-      isCorrect ? (enteredMania ? SfxType.combo : SfxType.correct) : SfxType.wrong,
-    );
+
+    if (isCorrect) {
+      enteredMania ? _hapticHeavy() : _hapticLight();
+      _sfxPlayer.play(enteredMania ? SfxType.combo : SfxType.correct);
+    } else {
+      _hapticVibrate();
+      _sfxPlayer.play(SfxType.wrong);
+    }
     _setPhase(QuizPhase.revealed);
 
     if (!isBlitz) {
@@ -279,6 +295,14 @@ class QuizController extends ChangeNotifier {
     _setPhase(QuizPhase.error);
   }
 
+  void _onTimerTick(int remainingSec) {
+    if (_disposed) return;
+    if (remainingSec > 0 && remainingSec <= 10) {
+      _sfxPlayer.play(SfxType.tick);
+    }
+    notifyListeners();
+  }
+
   void _onClipProgress(double value) {
     if (_disposed || phase != QuizPhase.playingClip) return;
     clipProgress = value;
@@ -295,6 +319,22 @@ class QuizController extends ChangeNotifier {
     _cancelAutoNext();
     _clipPlayer.stop();
     _setPhase(QuizPhase.finished);
+  }
+
+  void _hapticLight() {
+    if (Platform.isAndroid) HapticFeedback.lightImpact();
+  }
+
+  void _hapticMedium() {
+    if (Platform.isAndroid) HapticFeedback.mediumImpact();
+  }
+
+  void _hapticHeavy() {
+    if (Platform.isAndroid) HapticFeedback.heavyImpact();
+  }
+
+  void _hapticVibrate() {
+    if (Platform.isAndroid) HapticFeedback.vibrate();
   }
 
   void _setPhase(QuizPhase next) {

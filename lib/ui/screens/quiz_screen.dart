@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../core/storage/settings_store.dart';
 import '../../core/theme/app_theme_tokens.dart';
 import '../../data/models/match_config.dart';
 import '../../data/providers/provider_registry.dart';
 import '../../game/engine/quiz_controller.dart';
 import '../widgets/blitz_buzzer_panel.dart';
+import '../widgets/dynamic_cover_backdrop.dart';
 import '../widgets/quiz_action_row.dart';
 import '../widgets/quiz_options_grid.dart';
 import '../widgets/quiz_reveal_card.dart';
@@ -42,7 +44,65 @@ class _QuizScreenState extends State<QuizScreen> {
       settings: widget.settings,
       registry: widget.registry,
     )..addListener(_onChanged);
+    HardwareKeyboard.instance.addHandler(_onKeyEvent);
     _ctrl.start();
+  }
+
+  bool _onKeyEvent(KeyEvent event) {
+    if (event is! KeyDownEvent || !mounted) return false;
+    final key = event.logicalKey;
+
+    if (key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.enter) {
+      if (_ctrl.phase == QuizPhase.blitzListening) {
+        _ctrl.buzzBlitz();
+        return true;
+      }
+      if (_ctrl.phase == QuizPhase.revealed) {
+        _ctrl.nextRound();
+        return true;
+      }
+      if (widget.config.answerStyle == AnswerStyle.verbal &&
+          (_ctrl.phase == QuizPhase.playingClip || _ctrl.phase == QuizPhase.awaitingAnswer)) {
+        _ctrl.revealVerbalAnswer();
+        return true;
+      }
+      return false;
+    }
+
+    if (key == LogicalKeyboardKey.equal ||
+        key == LogicalKeyboardKey.numpadAdd ||
+        key == LogicalKeyboardKey.add) {
+      if (_ctrl.canExtend) {
+        _ctrl.extendClip();
+        return true;
+      }
+      return false;
+    }
+
+    if (key == LogicalKeyboardKey.keyR) {
+      if (!_ctrl.isBlitz && !_ctrl.isAudioPlaying && _ctrl.phase == QuizPhase.awaitingAnswer) {
+        _ctrl.replayClip();
+        return true;
+      }
+      return false;
+    }
+
+    if (widget.config.answerStyle != AnswerStyle.verbal &&
+        (_ctrl.phase == QuizPhase.playingClip || _ctrl.phase == QuizPhase.awaitingAnswer)) {
+      final optionIdx = switch (key) {
+        LogicalKeyboardKey.digit1 || LogicalKeyboardKey.numpad1 || LogicalKeyboardKey.keyA => 0,
+        LogicalKeyboardKey.digit2 || LogicalKeyboardKey.numpad2 || LogicalKeyboardKey.keyB => 1,
+        LogicalKeyboardKey.digit3 || LogicalKeyboardKey.numpad3 || LogicalKeyboardKey.keyC => 2,
+        LogicalKeyboardKey.digit4 || LogicalKeyboardKey.numpad4 || LogicalKeyboardKey.keyD => 3,
+        _ => null,
+      };
+      final optionsLen = _ctrl.currentQuestion?.options.length ?? 0;
+      if (optionIdx != null && optionIdx < optionsLen) {
+        _ctrl.submitAnswer(optionIdx);
+        return true;
+      }
+    }
+    return false;
   }
 
   void _onChanged() {
@@ -58,6 +118,7 @@ class _QuizScreenState extends State<QuizScreen> {
           answeredCount: _ctrl.stats.answeredCount,
           bestStreak: _ctrl.stats.bestStreak,
           maniaActivations: _ctrl.stats.maniaActivations,
+          history: List.unmodifiable(_ctrl.stats.history),
           onPlayAgain: () => Navigator.of(context).pushReplacement(
             MaterialPageRoute<void>(
               builder: (_) => QuizScreen(
@@ -76,6 +137,7 @@ class _QuizScreenState extends State<QuizScreen> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKeyEvent);
     _ctrl.removeListener(_onChanged);
     _ctrl.dispose();
     super.dispose();
@@ -88,30 +150,37 @@ class _QuizScreenState extends State<QuizScreen> {
     final sub = _ctrl.isBlitz
         ? '$roundText • Блиц'
         : '$roundText • ${_ctrl.activeClipMode.title}';
+    final backdropCover = _ctrl.phase == QuizPhase.revealed
+        ? _ctrl.currentQuestion?.targetTrack.coverUrl
+        : null;
 
     return Scaffold(
       body: ThemedBackground(
-        child: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 820),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-                child: Column(
-                  children: [
-                    QuizTopBar(
-                      title: _ctrl.resolvedTitle,
-                      subtitle: sub,
-                      score: _ctrl.stats.score,
-                      streak: _ctrl.stats.currentStreak,
-                      timerLabel: _ctrl.timerLabel,
-                      livesRemaining: _ctrl.isSurvival ? _ctrl.stats.livesRemaining : null,
-                      maxLives: _ctrl.stats.maxLives,
-                      onBack: () => Navigator.of(context).pop(),
-                    ),
-                    const SizedBox(height: 10),
-                    Expanded(child: _body(t)),
-                  ],
+        child: DynamicCoverBackdrop(
+          coverUrl: backdropCover,
+          child: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 820),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                  child: Column(
+                    children: [
+                      QuizTopBar(
+                        title: _ctrl.resolvedTitle,
+                        subtitle: sub,
+                        score: _ctrl.stats.score,
+                        streak: _ctrl.stats.currentStreak,
+                        timerLabel: _ctrl.timerLabel,
+                        lowTime: _ctrl.isLowTime,
+                        livesRemaining: _ctrl.isSurvival ? _ctrl.stats.livesRemaining : null,
+                        maxLives: _ctrl.stats.maxLives,
+                        onBack: () => Navigator.of(context).pop(),
+                      ),
+                      const SizedBox(height: 10),
+                      Expanded(child: _body(t)),
+                    ],
+                  ),
                 ),
               ),
             ),

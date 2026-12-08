@@ -6,6 +6,7 @@ import '../../data/models/duel_state.dart';
 import '../../data/providers/provider_registry.dart';
 import '../../game/engine/duel_controller.dart';
 import '../../game/wifi/wifi_buzzer_server.dart';
+import '../widgets/dynamic_cover_backdrop.dart';
 import '../widgets/themed_background.dart';
 import '../widgets/visualizers/theme_visualizer.dart';
 import '../widgets/wifi_host_controls.dart';
@@ -33,6 +34,7 @@ class _WifiDuelHostScreenState extends State<WifiDuelHostScreen> {
   late final DuelController _ctrl;
   bool _openedResult = false;
   bool _transferredServer = false;
+  bool _tvMode = false;
 
   @override
   void initState() {
@@ -129,88 +131,121 @@ class _WifiDuelHostScreenState extends State<WifiDuelHostScreen> {
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
     final roundText = _ctrl.currentQuestion?.roundLabel ?? 'Wi-Fi MeloDuel';
+    final backdropCover = _ctrl.phase == DuelPhase.revealed
+        ? _ctrl.currentQuestion?.targetTrack.coverUrl
+        : null;
 
     return Scaffold(
       body: ThemedBackground(
-        child: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 820),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        IconButton.filledTonal(
-                          tooltip: 'Выйти',
-                          onPressed: () => Navigator.of(context).pop(),
-                          icon: const Icon(Icons.arrow_back_rounded),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(_ctrl.resolvedTitle,
+        child: DynamicCoverBackdrop(
+          coverUrl: backdropCover,
+          intensity: _tvMode ? 0.34 : 0.28,
+          child: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: _tvMode ? 1180 : 820),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    _tvMode ? 24 : 16,
+                    10,
+                    _tvMode ? 24 : 16,
+                    14,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          IconButton.filledTonal(
+                            tooltip: 'Выйти',
+                            onPressed: () => Navigator.of(context).pop(),
+                            icon: const Icon(Icons.arrow_back_rounded),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _ctrl.resolvedTitle,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                      color: t.textPrimary, fontWeight: FontWeight.w800)),
-                              Text(
-                                _ctrl.timerLabel != null
-                                    ? '$roundText • ${_ctrl.timerLabel}'
-                                    : roundText,
-                                style: TextStyle(color: t.textSecondary, fontSize: 12),
-                              ),
-                            ],
+                                    color: t.textPrimary,
+                                    fontSize: _tvMode ? 19 : 15,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                Text(
+                                  _ctrl.timerLabel != null
+                                      ? '$roundText • ${_ctrl.timerLabel}'
+                                      : roundText,
+                                  style: TextStyle(
+                                    color: t.textSecondary,
+                                    fontSize: _tvMode ? 14 : 12,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        IconButton.filledTonal(
-                          tooltip: 'Показать QR-код',
-                          onPressed: () => WifiHostControls.showQrDialog(context, widget.server),
-                          icon: const Icon(Icons.qr_code_2_rounded),
-                        ),
-                        const SizedBox(width: 6),
-                        IconButton.filledTonal(
-                          tooltip: _ctrl.isPaused ? 'Продолжить' : 'Пауза',
-                          onPressed: _ctrl.togglePause,
-                          icon: Icon(
-                            _ctrl.isPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                          IconButton.filledTonal(
+                            tooltip: _tvMode ? 'Обычный вид' : 'Режим Большой экран / ТВ',
+                            onPressed: () => setState(() => _tvMode = !_tvMode),
+                            icon: Icon(
+                              _tvMode ? Icons.fullscreen_exit_rounded : Icons.tv_rounded,
+                              color: _tvMode ? t.accentPrimary : null,
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 6),
+                          IconButton.filledTonal(
+                            tooltip: 'Показать QR-код',
+                            onPressed: () => WifiHostControls.showQrDialog(context, widget.server),
+                            icon: const Icon(Icons.qr_code_2_rounded),
+                          ),
+                          const SizedBox(width: 6),
+                          IconButton.filledTonal(
+                            tooltip: _ctrl.isPaused ? 'Продолжить' : 'Пауза',
+                            onPressed: _ctrl.togglePause,
+                            icon: Icon(
+                              _ctrl.isPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                            ),
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: _tvMode ? 16 : 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _teamScoreCard(
+                              t,
+                              stats: _ctrl.p1,
+                              color: const Color(0xFFFF5E73),
+                              connected: widget.server.p1Connected,
+                              active: _ctrl.activeResponder == DuelPlayerId.p1,
+                            ),
+                          ),
+                          SizedBox(width: _tvMode ? 16 : 10),
+                          Expanded(
+                            child: _teamScoreCard(
+                              t,
+                              stats: _ctrl.p2,
+                              color: const Color(0xFF38BDF8),
+                              connected: widget.server.p2Connected,
+                              active: _ctrl.activeResponder == DuelPlayerId.p2,
+                            ),
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: _tvMode ? 18 : 14),
+                      Expanded(child: _stage(t)),
+                      if (!_tvMode ||
+                          _ctrl.phase == DuelPhase.verbalCheck ||
+                          _ctrl.phase == DuelPhase.revealed) ...[
+                        const SizedBox(height: 12),
+                        WifiHostControls(controller: _ctrl),
                       ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _teamScoreCard(
-                            t,
-                            stats: _ctrl.p1,
-                            color: const Color(0xFFFF5E73),
-                            connected: widget.server.p1Connected,
-                            active: _ctrl.activeResponder == DuelPlayerId.p1,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _teamScoreCard(
-                            t,
-                            stats: _ctrl.p2,
-                            color: const Color(0xFF38BDF8),
-                            connected: widget.server.p2Connected,
-                            active: _ctrl.activeResponder == DuelPlayerId.p2,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Expanded(child: _stage(t)),
-                    const SizedBox(height: 12),
-                    WifiHostControls(controller: _ctrl),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -229,15 +264,18 @@ class _WifiDuelHostScreenState extends State<WifiDuelHostScreen> {
   }) {
     return ThemedCard(
       highlightBorder: active,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: EdgeInsets.symmetric(
+        horizontal: _tvMode ? 20 : 14,
+        vertical: _tvMode ? 16 : 12,
+      ),
       child: Row(
         children: [
           Icon(
             connected ? Icons.wifi_rounded : Icons.wifi_off_rounded,
-            size: 18,
+            size: _tvMode ? 22 : 18,
             color: connected ? t.success : t.textSecondary.withValues(alpha: 0.5),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -246,20 +284,28 @@ class _WifiDuelHostScreenState extends State<WifiDuelHostScreen> {
                   stats.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 13.5),
+                  style: TextStyle(
+                    color: color,
+                    fontWeight: FontWeight.w800,
+                    fontSize: _tvMode ? 20 : 13.5,
+                  ),
                 ),
                 Text(
                   active
                       ? 'ОТВЕЧАЕТ!'
                       : (stats.lockedOutForTrack ? 'Промах' : 'Готов'),
-                  style: TextStyle(color: t.textSecondary, fontSize: 11),
+                  style: TextStyle(color: t.textSecondary, fontSize: _tvMode ? 13 : 11),
                 ),
               ],
             ),
           ),
           Text(
             '${stats.score}',
-            style: TextStyle(color: t.textPrimary, fontSize: 22, fontWeight: FontWeight.w900),
+            style: TextStyle(
+              color: t.textPrimary,
+              fontSize: _tvMode ? 36 : 22,
+              fontWeight: FontWeight.w900,
+            ),
           ),
         ],
       ),
@@ -280,46 +326,61 @@ class _WifiDuelHostScreenState extends State<WifiDuelHostScreen> {
       );
     }
 
+    final coverSize = _tvMode ? 170.0 : 108.0;
+
     return ThemedCard(
       highlightBorder: ph == DuelPhase.answering || ph == DuelPhase.verbalCheck,
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(_tvMode ? 28 : 20),
       child: Center(
         child: switch (ph) {
           DuelPhase.countdown => Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('${_ctrl.countdownValue}',
-                    style: TextStyle(
-                        color: t.warning, fontSize: 64, fontWeight: FontWeight.w900)),
-                Text('Приготовьте кнопки!',
-                    style: TextStyle(color: t.textSecondary, fontSize: 15)),
+                Text(
+                  '${_ctrl.countdownValue}',
+                  style: TextStyle(
+                    color: t.warning,
+                    fontSize: _tvMode ? 96 : 64,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                Text(
+                  'Приготовьте кнопки!',
+                  style: TextStyle(color: t.textSecondary, fontSize: _tvMode ? 20 : 15),
+                ),
               ],
             ),
-          DuelPhase.listening => ThemeVisualizer(
-              isPlaying: _ctrl.isAudioPlaying,
-              progress: (_ctrl.trackElapsedMs / 35000.0).clamp(0.0, 1.0),
-              isMania: false,
-              fullAnimations: widget.settings.fullEqualizerAnimations,
-              statusLabel: _ctrl.isPaused ? 'Пауза' : 'Жмите кнопки на телефонах!',
+          DuelPhase.listening => Transform.scale(
+              scale: _tvMode ? 1.2 : 1.0,
+              child: ThemeVisualizer(
+                isPlaying: _ctrl.isAudioPlaying,
+                progress: (_ctrl.trackElapsedMs / 35000.0).clamp(0.0, 1.0),
+                isMania: false,
+                fullAnimations: widget.settings.fullEqualizerAnimations,
+                statusLabel: _ctrl.isPaused ? 'Пауза' : 'Жмите кнопки на телефонах!',
+              ),
             ),
           DuelPhase.answering || DuelPhase.verbalCheck => Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.bolt_rounded, color: t.accentPrimary, size: 46),
-                const SizedBox(height: 8),
+                Icon(Icons.bolt_rounded, color: t.accentPrimary, size: _tvMode ? 64 : 46),
+                const SizedBox(height: 10),
                 Text(
                   'Отвечает ${_ctrl.statsOf(_ctrl.activeResponder!).name}',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                      color: t.textPrimary, fontSize: 22, fontWeight: FontWeight.w900),
+                    color: t.textPrimary,
+                    fontSize: _tvMode ? 32 : 22,
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 if (ph == DuelPhase.answering)
                   ClipRRect(
                     borderRadius: BorderRadius.circular(8),
                     child: LinearProgressIndicator(
                       value: _ctrl.answerProgress,
-                      minHeight: 8,
+                      minHeight: _tvMode ? 12 : 8,
                       color: t.accentPrimary,
                       backgroundColor: t.cardBorder,
                     ),
@@ -329,41 +390,60 @@ class _WifiDuelHostScreenState extends State<WifiDuelHostScreen> {
                     '${q.targetTrack.title} — ${q.targetTrack.artist}',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                        color: t.accentPrimary, fontSize: 17, fontWeight: FontWeight.w800),
+                      color: t.accentPrimary,
+                      fontSize: _tvMode ? 24 : 17,
+                      fontWeight: FontWeight.w800,
+                    ),
                   )
                 else
-                  Text('Ждём ответ вслух...', style: TextStyle(color: t.textSecondary)),
+                  Text(
+                    'Ждём ответ вслух...',
+                    style: TextStyle(color: t.textSecondary, fontSize: _tvMode ? 18 : 14),
+                  ),
               ],
             ),
           DuelPhase.revealed when q != null => Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(_ctrl.lastOutcome?.message ?? '',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                        color: t.accentPrimary, fontSize: 16, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 10),
+                Text(
+                  _ctrl.lastOutcome?.message ?? '',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: t.accentPrimary,
+                    fontSize: _tvMode ? 22 : 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 12),
                 if (q.targetTrack.coverUrl != null)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.only(bottom: 12),
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(18),
                       child: Image.network(
                         q.targetTrack.coverUrl!,
-                        width: 104,
-                        height: 104,
+                        width: coverSize,
+                        height: coverSize,
                         fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                       ),
                     ),
                   ),
-                Text(q.targetTrack.title,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                        color: t.textPrimary, fontSize: 20, fontWeight: FontWeight.w900)),
-                Text(q.targetTrack.artist,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: t.textSecondary, fontSize: 14)),
+                Text(
+                  q.targetTrack.title,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: t.textPrimary,
+                    fontSize: _tvMode ? 28 : 20,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  q.targetTrack.artist,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: t.textSecondary, fontSize: _tvMode ? 19 : 14),
+                ),
               ],
             ),
           _ => const SizedBox.shrink(),

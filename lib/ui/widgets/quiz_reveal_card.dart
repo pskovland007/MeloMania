@@ -1,9 +1,11 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme_tokens.dart';
+import '../../core/theme/app_theme_type.dart';
 import '../../data/models/track_model.dart';
 import '../../game/engine/score_calculator.dart';
 
-class QuizRevealCard extends StatelessWidget {
+class QuizRevealCard extends StatefulWidget {
   const QuizRevealCard({
     super.key,
     required this.track,
@@ -16,25 +18,38 @@ class QuizRevealCard extends StatelessWidget {
   final ScoreBreakdown? breakdown;
 
   @override
+  State<QuizRevealCard> createState() => _QuizRevealCardState();
+}
+
+class _QuizRevealCardState extends State<QuizRevealCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _spin;
+
+  @override
+  void initState() {
+    super.initState();
+    _spin = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 6),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _spin.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
-    final statusColor = isCorrect ? t.success : t.danger;
-    final pts = breakdown?.totalPoints ?? 0;
+    final statusColor = widget.isCorrect ? t.success : t.danger;
+    final pts = widget.breakdown?.totalPoints ?? 0;
+    final isVinyl = t.themeType == AppThemeType.vinyl;
 
     return Row(
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(14),
-          child: track.coverUrl != null
-              ? Image.network(
-                  track.coverUrl!,
-                  width: 88,
-                  height: 88,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => _fallbackCover(t),
-                )
-              : _fallbackCover(t),
-        ),
+        isVinyl ? _vinylArt(t) : _squareArt(t),
         const SizedBox(width: 14),
         Expanded(
           child: Column(
@@ -44,20 +59,24 @@ class QuizRevealCard extends StatelessWidget {
               Row(
                 children: [
                   Icon(
-                    isCorrect ? Icons.check_circle_rounded : Icons.close_rounded,
+                    widget.isCorrect ? Icons.check_circle_rounded : Icons.close_rounded,
                     color: statusColor,
                     size: 18,
                   ),
                   const SizedBox(width: 6),
-                  Text(
-                    isCorrect ? 'Верно! +$pts очков' : 'Не угадал',
-                    style: TextStyle(
-                      color: statusColor,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
+                  Flexible(
+                    child: Text(
+                      widget.isCorrect ? 'Верно! +$pts очков' : 'Не угадал',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: statusColor,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
-                  if (breakdown != null && breakdown!.maniaMultiplier > 1) ...[
+                  if (widget.breakdown != null && widget.breakdown!.maniaMultiplier > 1) ...[
                     const SizedBox(width: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -79,7 +98,7 @@ class QuizRevealCard extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                track.title,
+                widget.track.title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -90,7 +109,7 @@ class QuizRevealCard extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                track.artist,
+                widget.track.artist,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: t.textSecondary, fontSize: 13),
@@ -102,13 +121,77 @@ class QuizRevealCard extends StatelessWidget {
     );
   }
 
-  Widget _fallbackCover(AppThemeTokens t) => Container(
-        width: 88,
-        height: 88,
+  Widget _squareArt(AppThemeTokens t) => ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: widget.track.coverUrl != null
+            ? Image.network(
+                widget.track.coverUrl!,
+                width: 96,
+                height: 96,
+                cacheWidth: 200,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => _fallbackCover(t, 96),
+              )
+            : _fallbackCover(t, 96),
+      );
+
+  Widget _vinylArt(AppThemeTokens t) => AnimatedBuilder(
+        animation: _spin,
+        builder: (_, child) => Transform.rotate(angle: _spin.value * 2 * pi, child: child),
+        child: Container(
+          width: 106,
+          height: 106,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: const Color(0xFF151312),
+            border: Border.all(color: t.accentPrimary.withValues(alpha: 0.45), width: 2),
+            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.45), blurRadius: 10)],
+          ),
+          alignment: Alignment.center,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Container(
+                width: 86,
+                height: 86,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                ),
+              ),
+              ClipOval(
+                child: widget.track.coverUrl != null
+                    ? Image.network(
+                        widget.track.coverUrl!,
+                        width: 56,
+                        height: 56,
+                        cacheWidth: 120,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => _fallbackCover(t, 56),
+                      )
+                    : _fallbackCover(t, 56),
+              ),
+              Container(
+                width: 11,
+                height: 11,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: t.bgPrimary,
+                  border: Border.all(color: t.accentPrimary.withValues(alpha: 0.7), width: 1.5),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  Widget _fallbackCover(AppThemeTokens t, double size) => Container(
+        width: size,
+        height: size,
         decoration: BoxDecoration(
           gradient: t.accentGradient,
           borderRadius: BorderRadius.circular(14),
         ),
-        child: const Icon(Icons.album_rounded, color: Colors.white, size: 38),
+        child: Icon(Icons.album_rounded, color: Colors.white, size: size * 0.42),
       );
 }

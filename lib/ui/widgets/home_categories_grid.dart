@@ -3,6 +3,7 @@ import '../../core/theme/app_theme_tokens.dart';
 import '../../data/models/playlist_model.dart';
 import 'category_card.dart';
 import 'home_empty_state.dart';
+import 'playlist_skeleton_grid.dart';
 
 class HomeCategoriesGrid extends StatelessWidget {
   const HomeCategoriesGrid({
@@ -34,7 +35,7 @@ class HomeCategoriesGrid extends StatelessWidget {
     if (!hasSources) {
       return HomeEmptyState(onOpenSources: onOpenSources);
     }
-    if (loading) return const Center(child: CircularProgressIndicator());
+    if (loading) return PlaylistSkeletonGrid(columns: columns);
     if (categories.isEmpty) {
       return Center(
         child: Text(

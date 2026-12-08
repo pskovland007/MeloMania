@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme_tokens.dart';
+import 'animated_score_badge.dart';
 import 'combo_badge.dart';
 
 class QuizTopBar extends StatelessWidget {
@@ -11,6 +12,7 @@ class QuizTopBar extends StatelessWidget {
     required this.streak,
     required this.onBack,
     this.timerLabel,
+    this.lowTime = false,
     this.livesRemaining,
     this.maxLives = 3,
   });
@@ -21,12 +23,15 @@ class QuizTopBar extends StatelessWidget {
   final int streak;
   final VoidCallback onBack;
   final String? timerLabel;
+  final bool lowTime;
   final int? livesRemaining;
   final int maxLives;
 
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
+    final timerColor = lowTime ? t.danger : t.warning;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -74,22 +79,23 @@ class QuizTopBar extends StatelessWidget {
               ),
             ),
             if (timerLabel != null) ...[
-              Container(
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 220),
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                 decoration: BoxDecoration(
-                  color: t.warning.withValues(alpha: 0.16),
+                  color: timerColor.withValues(alpha: lowTime ? 0.24 : 0.16),
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: t.warning.withValues(alpha: 0.6)),
+                  border: Border.all(color: timerColor.withValues(alpha: 0.7)),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.timer_outlined, size: 14, color: t.warning),
+                    Icon(Icons.timer_outlined, size: 14, color: timerColor),
                     const SizedBox(width: 4),
                     Text(
                       timerLabel!,
                       style: TextStyle(
-                        color: t.warning,
+                        color: timerColor,
                         fontWeight: FontWeight.w800,
                         fontSize: 12,
                       ),
@@ -115,22 +121,7 @@ class QuizTopBar extends StatelessWidget {
             ],
             ComboBadge(streak: streak),
             if (streak > 0) const SizedBox(width: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
-              decoration: BoxDecoration(
-                color: t.surfaceElevated,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: t.cardBorder),
-              ),
-              child: Text(
-                '$score',
-                style: TextStyle(
-                  color: t.accentPrimary,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 13.5,
-                ),
-              ),
-            ),
+            AnimatedScoreBadge(score: score),
           ],
         ),
       ],

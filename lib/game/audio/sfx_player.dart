@@ -7,7 +7,8 @@ enum SfxType {
   correct('assets/sfx/correct.wav'),
   wrong('assets/sfx/wrong.wav'),
   combo('assets/sfx/combo.wav'),
-  buzzer('assets/sfx/buzzer.wav');
+  buzzer('assets/sfx/buzzer.wav'),
+  tick('assets/sfx/tick.wav');
 
   const SfxType(this.assetPath);
   final String assetPath;
@@ -26,13 +27,16 @@ class SfxPlayer {
     if (volume <= 0.01) return;
 
     try {
-      await _player.setVolume((volume * 100.0).clamp(0.0, 100.0));
+      final scale = type == SfxType.tick ? 0.65 : 1.0;
+      await _player.setVolume((volume * 100.0 * scale).clamp(0.0, 100.0));
       await _player.open(Media('asset:///${type.assetPath}'), play: true);
     } catch (e) {
       AppLogger.instance.debug('SFX', 'Fallback системного звука для ${type.name}: $e');
-      try {
-        await SystemSound.play(SystemSoundType.click);
-      } catch (_) {}
+      if (type != SfxType.tick) {
+        try {
+          await SystemSound.play(SystemSoundType.click);
+        } catch (_) {}
+      }
     }
   }
 
