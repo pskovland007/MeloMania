@@ -8,12 +8,16 @@ class HomeQuickStrip extends StatelessWidget {
     required this.onQuickBlitz,
     required this.onQuickSurvival,
     required this.onQuickRoulette,
+    this.mistakesCount = 0,
+    this.onQuickMistakes,
   });
 
   final VoidCallback onQuickRandom;
   final VoidCallback onQuickBlitz;
   final VoidCallback onQuickSurvival;
   final VoidCallback onQuickRoulette;
+  final int mistakesCount;
+  final VoidCallback? onQuickMistakes;
 
   @override
   Widget build(BuildContext context) {
@@ -53,6 +57,16 @@ class HomeQuickStrip extends StatelessWidget {
             tokens: t,
             onTap: onQuickRoulette,
           ),
+          if (mistakesCount > 0 && onQuickMistakes != null) ...[
+            const SizedBox(width: 8),
+            _QuickPill(
+              icon: Icons.psychology_rounded,
+              label: 'Ошибки ($mistakesCount)',
+              color: const Color(0xFFA855F7),
+              tokens: t,
+              onTap: onQuickMistakes!,
+            ),
+          ],
         ],
       ),
     );

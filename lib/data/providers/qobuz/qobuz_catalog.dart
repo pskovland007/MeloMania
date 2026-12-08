@@ -62,11 +62,50 @@ class QobuzCatalog {
     return _filterAndSort(all, minTracks: minTracks, maxCount: 45);
   }
 
+  Future<List<PlaylistModel>> searchArtists(String query, {int limit = 6}) async {
+    final trimmed = query.trim();
+    if (!_auth.hasToken || trimmed.isEmpty || !await _auth.ensureAppCredentials()) {
+      return const [];
+    }
+    final uri = Uri.parse('${QobuzAuth.apiBase}/artist/search').replace(
+      queryParameters: {'query': trimmed, 'limit': '$limit'},
+    );
+    final data = await _getJson(uri);
+    final items = (data?['artists'] as Map<String, dynamic>?)?['items']
+            as List<dynamic>? ??
+        const [];
+    final result = <PlaylistModel>[];
+    for (final raw in items.whereType<Map<String, dynamic>>()) {
+      final id = raw['id']?.toString();
+      final name = (raw['name'] as String? ?? '').trim();
+      if (id == null || id.isEmpty || name.isEmpty) continue;
+      final image = raw['image'] as Map<String, dynamic>?;
+      final cover = (image?['large'] as String?) ??
+          (image?['medium'] as String?) ??
+          (image?['small'] as String?);
+      final albums = (raw['albums_count'] as num?)?.toInt() ?? 0;
+      result.add(PlaylistModel(
+        id: id,
+        title: name,
+        subtitle: 'Артист • Qobuz',
+        coverUrl: cover,
+        trackCount: albums > 0 ? albums * 8 : 30,
+        popularityScore: albums,
+        source: MusicSource.qobuz,
+        kind: PlaylistKind.artist,
+      ));
+    }
+    return result;
+  }
+
   Future<List<TrackModel>> getPlaylistTracks(
     PlaylistModel playlist, {
     int limit = 60,
   }) async {
     if (!_auth.hasToken || !await _auth.ensureAppCredentials()) return const [];
+    if (playlist.kind == PlaylistKind.artist) {
+      return _loadArtistTracks(playlist, limit);
+    }
     final uri = Uri.parse('${QobuzAuth.apiBase}/playlist/get').replace(
       queryParameters: {'playlist_id': playlist.id, 'extra': 'tracks', 'limit': '$limit'},
     );
@@ -79,6 +118,40 @@ class QobuzCatalog {
       if (parsed != null) tracks.add(parsed);
     }
     return tracks;
+  }
+
+  Future<List<TrackModel>> _loadArtistTracks(PlaylistModel artist, int limit) async {
+    final uri = Uri.parse('${QobuzAuth.apiBase}/artist/get').replace(
+      queryParameters: {
+        'artist_id': artist.id,
+        'extra': 'tracks',
+        'limit': '${limit.clamp(20, 60)}',
+      },
+    );
+    final data = await _getJson(uri);
+    final items =
+        (data?['tracks'] as Map<String, dynamic>?)?['items'] as List<dynamic>? ?? const [];
+    final tracks = <TrackModel>[];
+    for (final raw in items.whereType<Map<String, dynamic>>()) {
+      final parsed = _parseTrack(raw);
+      if (parsed != null) tracks.add(parsed);
+    }
+    if (tracks.length >= 6) return tracks;
+
+    // Fallback: поиск треков по имени исполнителя
+    final fallbackUri = Uri.parse('${QobuzAuth.apiBase}/track/search').replace(
+      queryParameters: {'query': artist.title, 'limit': '${limit.clamp(20, 50)}'},
+    );
+    final fbData = await _getJson(fallbackUri);
+    final fbItems =
+        (fbData?['tracks'] as Map<String, dynamic>?)?['items'] as List<dynamic>? ?? const [];
+    for (final raw in fbItems.whereType<Map<String, dynamic>>()) {
+      final parsed = _parseTrack(raw);
+      if (parsed != null && !tracks.any((t) => t.id == parsed.id)) {
+        tracks.add(parsed);
+      }
+    }
+    return tracks.take(limit).toList();
   }
 
   Future<List<PlaylistModel>> _searchPage(String query, int offset) async {

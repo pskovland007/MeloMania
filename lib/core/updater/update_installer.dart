@@ -91,40 +91,84 @@ class UpdateInstaller {
   Future<void> _installWindowsZip(String zipPath, String tempRoot) async {
     final appDir = File(Platform.resolvedExecutable).parent.path;
     final extractDir = '$tempRoot${Platform.pathSeparator}melomania_update_extract';
-    final scriptPath = '$tempRoot${Platform.pathSeparator}melomania_updater.bat';
+    final psPath = '$tempRoot${Platform.pathSeparator}melomania_updater.ps1';
+    final vbsPath = '$tempRoot${Platform.pathSeparator}melomania_updater.vbs';
+    final logPath = '$tempRoot${Platform.pathSeparator}melomania_updater.log';
     final currentPid = pid;
 
-    final script = '''@echo off
-chcp 65001 >nul
-setlocal
-set "PID=$currentPid"
-set "ZIP=$zipPath"
-set "EXTRACT=$extractDir"
-set "APPDIR=$appDir"
-set "EXE=${AppConfig.windowsExeName}"
+    String escPs(String s) => s.replaceAll("'", "''");
+    String escVbs(String s) => s.replaceAll('"', '""');
 
-:waitloop
-tasklist /FI "PID eq %PID%" 2>NUL | find /I "%PID%" >NUL
-if "%ERRORLEVEL%"=="0" (
-  ping 127.0.0.1 -n 2 >nul
-  goto waitloop
-)
+    final psLines = <String>[
+      r"$ErrorActionPreference = 'Continue'",
+      '\$targetPid = $currentPid',
+      "\$zipPath = '${escPs(zipPath)}'",
+      "\$extractDir = '${escPs(extractDir)}'",
+      "\$appDir = '${escPs(appDir)}'",
+      "\$exeName = '${escPs(AppConfig.windowsExeName)}'",
+      "\$logFile = '${escPs(logPath)}'",
+      r'function Log($msg) {',
+      r"  $line = '[{0}] {1}' -f (Get-Date -Format 'HH:mm:ss'), $msg",
+      r'  Add-Content -Path $logFile -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue',
+      r'}',
+      r'Remove-Item -LiteralPath $logFile -Force -ErrorAction SilentlyContinue',
+      r'Log "Start update PID=$targetPid AppDir=$appDir"',
+      r'try {',
+      r'  $proc = Get-Process -Id $targetPid -ErrorAction SilentlyContinue',
+      r'  if ($proc) {',
+      r'    if (-not $proc.WaitForExit(4000)) {',
+      r'      Log "Process still running after 4s, forcing stop"',
+      r'      Stop-Process -Id $targetPid -Force -ErrorAction SilentlyContinue',
+      r'      Start-Sleep -Milliseconds 600',
+      r'    }',
+      r'  }',
+      r'} catch {',
+      r'  Log "WaitForExit note: $_"',
+      r'}',
+      r'if (Test-Path -LiteralPath $extractDir) {',
+      r'  Remove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue',
+      r'}',
+      r'New-Item -ItemType Directory -Path $extractDir -Force | Out-Null',
+      r'Log "Extracting archive..."',
+      r'try {',
+      r'  Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force -ErrorAction Stop',
+      r'} catch {',
+      r'  Log "Fallback to .NET ZipFile (Win7)"',
+      r'  Add-Type -AssemblyName System.IO.Compression.FileSystem',
+      r'  [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $extractDir)',
+      r'}',
+      r'$srcRoot = $extractDir',
+      r'$items = Get-ChildItem -LiteralPath $extractDir -Force',
+      r'if ($items.Count -eq 1 -and $items[0].PSIsContainer) {',
+      r'  $srcRoot = $items[0].FullName',
+      r'}',
+      r'Log "Copying files from $srcRoot to $appDir"',
+      r"$srcClean = $srcRoot.TrimEnd('\')",
+      r"$dstClean = $appDir.TrimEnd('\')",
+      r'& robocopy "$srcClean" "$dstClean" /E /IS /IT /R:5 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null',
+      r'Log "Robocopy exit code: $LASTEXITCODE"',
+      r'Remove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue',
+      r'Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue',
+      r'$exePath = Join-Path $appDir $exeName',
+      r'Log "Launching $exePath"',
+      r'Start-Process -FilePath $exePath -WorkingDirectory $appDir',
+      r'Start-Sleep -Milliseconds 400',
+      "Remove-Item -LiteralPath '${escPs(vbsPath)}' -Force -ErrorAction SilentlyContinue",
+      "Remove-Item -LiteralPath '${escPs(psPath)}' -Force -ErrorAction SilentlyContinue",
+    ];
 
-if exist "%EXTRACT%" rmdir /s /q "%EXTRACT%"
-mkdir "%EXTRACT%"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "try { Expand-Archive -LiteralPath '%ZIP%' -DestinationPath '%EXTRACT%' -Force -ErrorAction Stop } catch { Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory('%ZIP%', '%EXTRACT%') }"
-xcopy "%EXTRACT%\\*" "%APPDIR%\\" /E /Y /I /Q >nul
-rmdir /s /q "%EXTRACT%"
-del /f /q "%ZIP%" >nul 2>&1
-start "" "%APPDIR%\\%EXE%"
-del "%~f0"
-''';
+    final vbsLines = <String>[
+      'Set shell = CreateObject("WScript.Shell")',
+      'cmd = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File " & Chr(34) & "${escVbs(psPath)}" & Chr(34)',
+      'shell.Run cmd, 0, False',
+    ];
 
-    await File(scriptPath).writeAsString(script, flush: true);
-    AppLogger.instance.info('UPDATER', 'Запуск фонового скрипта обновления Windows...');
+    await File(psPath).writeAsString(psLines.join('\r\n'), flush: true);
+    await File(vbsPath).writeAsString(vbsLines.join('\r\n'), flush: true);
+    AppLogger.instance.info('UPDATER', 'Запуск тихого обновления Windows...');
     await Process.start(
-      'cmd.exe',
-      ['/c', scriptPath],
+      'wscript.exe',
+      ['//B', '//Nologo', vbsPath],
       mode: ProcessStartMode.detached,
     );
     exit(0);

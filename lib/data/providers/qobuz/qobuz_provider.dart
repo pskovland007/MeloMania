@@ -52,6 +52,10 @@ class QobuzMusicProvider implements MusicProvider {
       catalog.searchPlaylists(query, minTracks: minTracks, pages: pages);
 
   @override
+  Future<List<PlaylistModel>> searchArtists(String query, {int limit = 6}) =>
+      catalog.searchArtists(query, limit: limit);
+
+  @override
   Future<List<TrackModel>> getPlaylistTracks(
     PlaylistModel playlist, {
     int limit = 60,

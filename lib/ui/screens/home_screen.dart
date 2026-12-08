@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import '../../core/storage/favorites_store.dart';
+import '../../core/storage/mistakes_store.dart';
 import '../../core/storage/settings_store.dart';
+import '../../core/storage/stats_store.dart';
 import '../../core/theme/theme_manager.dart';
 import '../../data/models/match_config.dart';
 import '../../data/models/playlist_model.dart';
@@ -7,6 +10,7 @@ import '../../data/models/quiz_mode.dart';
 import '../../data/providers/provider_registry.dart';
 import '../widgets/home_categories_grid.dart';
 import '../widgets/home_controls_bar.dart';
+import '../widgets/home_filter_bar.dart';
 import '../widgets/home_launch_bar.dart';
 import '../widgets/home_quick_strip.dart';
 import '../widgets/mode_selector.dart';
@@ -16,6 +20,7 @@ import 'duel_lobby_screen.dart';
 import 'match_lobby_screen.dart';
 import 'quiz_screen.dart';
 import 'settings/settings_screen.dart';
+import 'stats_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -38,12 +43,16 @@ class _HomeScreenState extends State<HomeScreen> {
   List<PlaylistModel> _categories = const [];
   PlaylistModel? _selectedPlaylist;
   QuizMode _selectedMode = QuizMode.intro3s;
+  HomeCatalogFilter _filter = HomeCatalogFilter.all;
   bool _loading = false;
   bool _isSearchActive = false;
 
   @override
   void initState() {
     super.initState();
+    FavoritesStore.instance.init();
+    MistakesStore.instance.init();
+    StatsStore.instance.init();
     _loadCategories(freshBatch: false);
   }
 
@@ -66,6 +75,7 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _loading = true;
       _isSearchActive = false;
+      if (_filter == HomeCatalogFilter.artists) _filter = HomeCatalogFilter.all;
     });
     final items = freshBatch
         ? await widget.registry.loadFreshCategories()
@@ -84,8 +94,9 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _loading = true;
       _isSearchActive = true;
+      _filter = HomeCatalogFilter.all;
     });
-    final items = await widget.registry.searchPlaylists(trimmed);
+    final items = await widget.registry.searchCatalogAndArtists(trimmed);
     if (!mounted) return;
     setState(() {
       _categories = items;
@@ -93,6 +104,39 @@ class _HomeScreenState extends State<HomeScreen> {
       _loading = false;
     });
   }
+
+  List<PlaylistModel> _visibleCategories() {
+    final favs = FavoritesStore.instance.items;
+    switch (_filter) {
+      case HomeCatalogFilter.favorites:
+        return favs;
+      case HomeCatalogFilter.artists:
+        return _categories.where((p) => p.isArtist).toList();
+      case HomeCatalogFilter.userPlaylists:
+        return _categories
+            .where((p) => p.kind == PlaylistKind.user || p.kind == PlaylistKind.wave)
+            .toList();
+      case HomeCatalogFilter.all:
+        if (_isSearchActive || favs.isEmpty) return _categories;
+        final seen = <String>{};
+        final combined = <PlaylistModel>[];
+        for (final p in favs) {
+          if (seen.add(p.uniqueKey)) combined.add(p);
+        }
+        for (final p in _categories) {
+          if (seen.add(p.uniqueKey)) combined.add(p);
+        }
+        return combined;
+    }
+  }
+
+  String? _emptyHint() => switch (_filter) {
+        HomeCatalogFilter.favorites =>
+          'Нажми на звёздочку ★ на любой карточке, чтобы закрепить её здесь.',
+        HomeCatalogFilter.userPlaylists => 'Личных плейлистов в этом списке пока нет.',
+        HomeCatalogFilter.artists => 'Введите имя исполнителя в строке поиска.',
+        HomeCatalogFilter.all => null,
+      };
 
   Future<void> _openSettings({int initialTab = 0}) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(
@@ -113,6 +157,24 @@ class _HomeScreenState extends State<HomeScreen> {
         settings: widget.settings,
         registry: widget.registry,
       ),
+    ));
+  }
+
+  void _launchMistakes() {
+    _launchSolo(MatchConfig(
+      format: GameFormat.classic,
+      clipMode: _selectedMode,
+      endCondition: MatchEndCondition.byTracks,
+      trackLimit: 0,
+      timeLimitSeconds: 180,
+      answerStyle: AnswerStyle.fourOptions,
+      isMistakesMode: true,
+    ));
+  }
+
+  void _openStats() {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => StatsScreen(onStartMistakes: _launchMistakes),
     ));
   }
 
@@ -141,118 +203,146 @@ class _HomeScreenState extends State<HomeScreen> {
               constraints: const BoxConstraints(maxWidth: 1080),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    HomeControlsBar(
-                      searchController: _searchCtrl,
-                      isSearchActive: _isSearchActive,
-                      loading: _loading,
-                      onSearchSubmitted: _runSearch,
-                      onSearchCleared: () {
-                        _searchCtrl.clear();
-                        _loadCategories(freshBatch: false);
-                      },
-                      onRefreshBatch: () {
-                        _searchCtrl.clear();
-                        _loadCategories(freshBatch: true);
-                      },
-                      onOpenSettings: _openSettings,
-                    ),
-                    if (hasSources) ...[
-                      const SizedBox(height: 10),
-                      HomeQuickStrip(
-                        onQuickRandom: () => _launchSolo(MatchConfig(
-                          format: GameFormat.classic,
-                          clipMode: _selectedMode,
-                          endCondition: MatchEndCondition.byTracks,
-                          trackLimit: widget.settings.tracksPerRound,
-                          timeLimitSeconds: 180,
-                          answerStyle: AnswerStyle.fourOptions,
-                          isRandomTheme: true,
-                        )),
-                        onQuickBlitz: () => _launchSolo(MatchConfig(
-                          playlist: _selectedPlaylist,
-                          format: GameFormat.blitz,
-                          clipMode: _selectedMode,
-                          endCondition: MatchEndCondition.byTime,
-                          trackLimit: 0,
-                          timeLimitSeconds: 180,
-                          answerStyle: AnswerStyle.fourOptions,
-                          isRandomTheme: _selectedPlaylist == null,
-                        )),
-                        onQuickSurvival: () => _launchSolo(MatchConfig(
-                          playlist: _selectedPlaylist,
-                          format: GameFormat.survival,
-                          clipMode: QuizMode.intro5s,
-                          endCondition: MatchEndCondition.byTracks,
-                          trackLimit: 0,
-                          timeLimitSeconds: 180,
-                          answerStyle: AnswerStyle.fourOptions,
-                          isRandomTheme: _selectedPlaylist == null,
-                        )),
-                        onQuickRoulette: () => _launchSolo(MatchConfig(
-                          format: GameFormat.roulette,
-                          clipMode: _selectedMode,
-                          endCondition: MatchEndCondition.byTracks,
-                          trackLimit: widget.settings.tracksPerRound,
-                          timeLimitSeconds: 180,
-                          answerStyle: AnswerStyle.fourOptions,
-                        )),
-                      ),
-                      const SizedBox(height: 8),
-                      ModeSelector(
-                        selected: _selectedMode,
-                        onChanged: (m) => setState(() => _selectedMode = m),
-                      ),
-                    ],
-                    const SizedBox(height: 10),
-                    Expanded(
-                      child: HomeCategoriesGrid(
-                        hasSources: hasSources,
-                        loading: _loading,
-                        isSearchActive: _isSearchActive,
-                        categories: _categories,
-                        selectedPlaylist: _selectedPlaylist,
-                        columns: columns,
-                        onOpenSources: () => _openSettings(initialTab: 0),
-                        onSelectPlaylist: (p) => setState(() => _selectedPlaylist = p),
-                        onPreviewTracks: (p) => PlaylistTracksSheet.show(
-                          context,
-                          playlist: p,
-                          registry: widget.registry,
+                child: ListenableBuilder(
+                  listenable: Listenable.merge([
+                    FavoritesStore.instance,
+                    MistakesStore.instance,
+                  ]),
+                  builder: (context, _) {
+                    final visible = _visibleCategories();
+                    final activeSelected = visible.any(
+                      (p) => p.uniqueKey == _selectedPlaylist?.uniqueKey,
+                    )
+                        ? _selectedPlaylist
+                        : (visible.isNotEmpty ? visible.first : _selectedPlaylist);
+
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        HomeControlsBar(
+                          searchController: _searchCtrl,
+                          isSearchActive: _isSearchActive,
+                          loading: _loading,
+                          onSearchSubmitted: _runSearch,
+                          onSearchCleared: () {
+                            _searchCtrl.clear();
+                            _loadCategories(freshBatch: false);
+                          },
+                          onRefreshBatch: () {
+                            _searchCtrl.clear();
+                            _loadCategories(freshBatch: true);
+                          },
+                          onOpenStats: _openStats,
+                          onOpenSettings: _openSettings,
                         ),
-                      ),
-                    ),
-                    if (hasSources && _categories.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      HomeLaunchBar(
-                        selectedPlaylist: _selectedPlaylist,
-                        mode: _selectedMode,
-                        onStartSolo: () {
-                          if (_selectedPlaylist == null) return;
-                          _launchSolo(MatchConfig(
-                            playlist: _selectedPlaylist,
-                            format: GameFormat.classic,
-                            clipMode: _selectedMode,
-                            endCondition: MatchEndCondition.byTracks,
-                            trackLimit: widget.settings.tracksPerRound,
-                            timeLimitSeconds: 180,
-                            answerStyle: AnswerStyle.fourOptions,
-                          ));
-                        },
-                        onOpenDuel: _openDuelLobby,
-                        onOpenLobby: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                          builder: (_) => MatchLobbyScreen(
-                            initialPlaylist: _selectedPlaylist,
-                            initialMode: _selectedMode,
-                            settings: widget.settings,
-                            registry: widget.registry,
+                        if (hasSources) ...[
+                          const SizedBox(height: 10),
+                          HomeQuickStrip(
+                            mistakesCount: MistakesStore.instance.count,
+                            onQuickMistakes: _launchMistakes,
+                            onQuickRandom: () => _launchSolo(MatchConfig(
+                              format: GameFormat.classic,
+                              clipMode: _selectedMode,
+                              endCondition: MatchEndCondition.byTracks,
+                              trackLimit: widget.settings.tracksPerRound,
+                              timeLimitSeconds: 180,
+                              answerStyle: AnswerStyle.fourOptions,
+                              isRandomTheme: true,
+                            )),
+                            onQuickBlitz: () => _launchSolo(MatchConfig(
+                              playlist: activeSelected,
+                              format: GameFormat.blitz,
+                              clipMode: _selectedMode,
+                              endCondition: MatchEndCondition.byTime,
+                              trackLimit: 0,
+                              timeLimitSeconds: 180,
+                              answerStyle: AnswerStyle.fourOptions,
+                              isRandomTheme: activeSelected == null,
+                            )),
+                            onQuickSurvival: () => _launchSolo(MatchConfig(
+                              playlist: activeSelected,
+                              format: GameFormat.survival,
+                              clipMode: QuizMode.intro5s,
+                              endCondition: MatchEndCondition.byTracks,
+                              trackLimit: 0,
+                              timeLimitSeconds: 180,
+                              answerStyle: AnswerStyle.fourOptions,
+                              isRandomTheme: activeSelected == null,
+                            )),
+                            onQuickRoulette: () => _launchSolo(MatchConfig(
+                              format: GameFormat.roulette,
+                              clipMode: _selectedMode,
+                              endCondition: MatchEndCondition.byTracks,
+                              trackLimit: widget.settings.tracksPerRound,
+                              timeLimitSeconds: 180,
+                              answerStyle: AnswerStyle.fourOptions,
+                            )),
                           ),
-                        )),
-                      ),
-                    ],
-                  ],
+                          const SizedBox(height: 8),
+                          ModeSelector(
+                            selected: _selectedMode,
+                            onChanged: (m) => setState(() => _selectedMode = m),
+                          ),
+                          const SizedBox(height: 8),
+                          HomeFilterBar(
+                            selected: _filter,
+                            favoritesCount: FavoritesStore.instance.count,
+                            hasArtists: _categories.any((p) => p.isArtist),
+                            onChanged: (f) => setState(() => _filter = f),
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        Expanded(
+                          child: HomeCategoriesGrid(
+                            hasSources: hasSources,
+                            loading: _loading,
+                            isSearchActive: _isSearchActive,
+                            categories: visible,
+                            selectedPlaylist: activeSelected,
+                            columns: columns,
+                            emptyMessage: _emptyHint(),
+                            isFavorite: FavoritesStore.instance.isFavorite,
+                            onToggleFavorite: (p) => FavoritesStore.instance.toggle(p),
+                            onOpenSources: () => _openSettings(initialTab: 0),
+                            onSelectPlaylist: (p) => setState(() => _selectedPlaylist = p),
+                            onPreviewTracks: (p) => PlaylistTracksSheet.show(
+                              context,
+                              playlist: p,
+                              registry: widget.registry,
+                            ),
+                          ),
+                        ),
+                        if (hasSources && (visible.isNotEmpty || activeSelected != null)) ...[
+                          const SizedBox(height: 10),
+                          HomeLaunchBar(
+                            selectedPlaylist: activeSelected,
+                            mode: _selectedMode,
+                            onStartSolo: () {
+                              if (activeSelected == null) return;
+                              _launchSolo(MatchConfig(
+                                playlist: activeSelected,
+                                format: GameFormat.classic,
+                                clipMode: _selectedMode,
+                                endCondition: MatchEndCondition.byTracks,
+                                trackLimit: widget.settings.tracksPerRound,
+                                timeLimitSeconds: 180,
+                                answerStyle: AnswerStyle.fourOptions,
+                              ));
+                            },
+                            onOpenDuel: _openDuelLobby,
+                            onOpenLobby: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                              builder: (_) => MatchLobbyScreen(
+                                initialPlaylist: activeSelected,
+                                initialMode: _selectedMode,
+                                settings: widget.settings,
+                                registry: widget.registry,
+                              ),
+                            )),
+                          ),
+                        ],
+                      ],
+                    );
+                  },
                 ),
               ),
             ),

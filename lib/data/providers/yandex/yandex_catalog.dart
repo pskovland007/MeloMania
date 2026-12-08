@@ -80,6 +80,41 @@ class YandexCatalog {
     return pool.take(45).toList();
   }
 
+  Future<List<PlaylistModel>> searchArtists(String query, {int limit = 6}) async {
+    final trimmed = query.trim();
+    if (!_auth.hasToken || trimmed.isEmpty) return const [];
+    final uri = Uri.parse('${YandexAuth.apiBase}/search').replace(
+      queryParameters: {'type': 'artist', 'text': trimmed, 'page': '0'},
+    );
+    final data = await _getJson(uri);
+    final list = ((data?['result'] as Map<String, dynamic>?)?['artists']
+            as Map<String, dynamic>?)?['results'] as List<dynamic>? ??
+        const [];
+    final artists = <PlaylistModel>[];
+    for (final raw in list.whereType<Map<String, dynamic>>()) {
+      final id = raw['id']?.toString();
+      final name = (raw['name'] as String? ?? '').trim();
+      if (id == null || id.isEmpty || name.isEmpty) continue;
+      final counts = raw['counts'] as Map<String, dynamic>?;
+      final trackCount = (counts?['tracks'] as num?)?.toInt() ?? 0;
+      if (trackCount > 0 && trackCount < 6) continue;
+      final cover = raw['cover'] as Map<String, dynamic>?;
+      final coverUri = (cover?['uri'] as String?) ?? (raw['ogImage'] as String?);
+      artists.add(PlaylistModel(
+        id: id,
+        title: name,
+        subtitle: 'Артист • Яндекс Музыка',
+        coverUrl: YandexParser.normalizeCover(coverUri),
+        trackCount: trackCount,
+        popularityScore: trackCount,
+        source: MusicSource.yandex,
+        kind: PlaylistKind.artist,
+      ));
+      if (artists.length >= limit) break;
+    }
+    return artists;
+  }
+
   Future<List<TrackModel>> getPlaylistTracks(
     PlaylistModel playlist, {
     int limit = 60,
@@ -89,10 +124,21 @@ class YandexCatalog {
       PlaylistKind.chart => _loadChartTracks(limit),
       PlaylistKind.wave => _loadWaveTracks(limit),
       PlaylistKind.preset => _loadPresetTracks(playlist, limit),
+      PlaylistKind.artist => _loadArtistTracks(playlist.id, limit),
       _ => (playlist.ownerUid != null && playlist.playlistKind != null)
           ? _loadPlaylistByOwner(playlist.ownerUid!, playlist.playlistKind!, limit)
           : Future.value(const <TrackModel>[]),
     };
+  }
+
+  Future<List<TrackModel>> _loadArtistTracks(String artistId, int limit) async {
+    final uri = Uri.parse('${YandexAuth.apiBase}/artists/$artistId/tracks').replace(
+      queryParameters: {'page': '0', 'page-size': '${limit.clamp(20, 80)}'},
+    );
+    final data = await _getJson(uri);
+    final tracks =
+        (data?['result'] as Map<String, dynamic>?)?['tracks'] as List<dynamic>? ?? const [];
+    return YandexParser.extractTracks(tracks, limit);
   }
 
   Future<List<PlaylistModel>> _searchPlaylistsPage(String text, int page) async {

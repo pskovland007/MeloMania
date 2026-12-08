@@ -9,12 +9,16 @@ class CategoryCard extends StatelessWidget {
     required this.playlist,
     required this.onTap,
     this.selected = false,
+    this.isFavorite = false,
+    this.onToggleFavorite,
     this.onPreviewTracks,
   });
 
   final PlaylistModel playlist;
   final VoidCallback onTap;
   final bool selected;
+  final bool isFavorite;
+  final VoidCallback? onToggleFavorite;
   final VoidCallback? onPreviewTracks;
 
   IconData _fallbackIcon() => switch (playlist.kind) {
@@ -22,6 +26,7 @@ class CategoryCard extends StatelessWidget {
         PlaylistKind.wave => Icons.waves_rounded,
         PlaylistKind.editorial => Icons.auto_awesome_rounded,
         PlaylistKind.user => Icons.favorite_rounded,
+        PlaylistKind.artist => Icons.person_rounded,
         PlaylistKind.search => Icons.album_rounded,
         PlaylistKind.preset => Icons.music_note_rounded,
       };
@@ -75,7 +80,7 @@ class CategoryCard extends StatelessWidget {
               ),
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(11, 10, 10, 10),
+                  padding: const EdgeInsets.fromLTRB(11, 10, 8, 10),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -87,18 +92,32 @@ class CategoryCard extends StatelessWidget {
                             icon: _fallbackIcon(),
                             c1: brandPrimary,
                             c2: brandSecondary,
+                            circular: playlist.isArtist,
                           ),
                           const Spacer(),
                           if (playlist.trackCount > 0)
                             Padding(
-                              padding: const EdgeInsets.only(top: 2, right: 2),
+                              padding: const EdgeInsets.only(top: 3, right: 2),
                               child: Text(
                                 '${playlist.trackCount}',
                                 style: TextStyle(
                                   color: brandPrimary.withValues(alpha: 0.9),
-                                  fontSize: 11,
+                                  fontSize: 10.5,
                                   fontWeight: FontWeight.w700,
                                 ),
+                              ),
+                            ),
+                          if (onToggleFavorite != null)
+                            IconButton(
+                              tooltip: isFavorite ? 'Убрать из избранного' : 'В избранное',
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                              onPressed: onToggleFavorite,
+                              icon: Icon(
+                                isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
+                                size: 18,
+                                color: isFavorite ? const Color(0xFFFFB800) : t.textSecondary,
                               ),
                             ),
                           if (onPreviewTracks != null)
@@ -106,7 +125,7 @@ class CategoryCard extends StatelessWidget {
                               tooltip: 'Треки',
                               visualDensity: VisualDensity.compact,
                               padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                              constraints: const BoxConstraints(minWidth: 24, minHeight: 26),
                               onPressed: onPreviewTracks,
                               icon: Icon(
                                 Icons.queue_music_rounded,
@@ -155,15 +174,18 @@ class _CoverThumb extends StatelessWidget {
     required this.icon,
     required this.c1,
     required this.c2,
+    required this.circular,
   });
 
   final String? url;
   final IconData icon;
   final Color c1;
   final Color c2;
+  final bool circular;
 
   @override
   Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(circular ? 21 : 11);
     final fallback = Container(
       width: 42,
       height: 42,
@@ -173,13 +195,13 @@ class _CoverThumb extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: radius,
       ),
       child: Icon(icon, color: Colors.white, size: 21),
     );
     if (url == null || url!.isEmpty) return fallback;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(11),
+      borderRadius: radius,
       child: Image.network(
         url!,
         width: 42,

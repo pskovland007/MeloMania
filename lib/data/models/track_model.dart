@@ -41,4 +41,30 @@ class TrackModel {
     final seconds = totalSeconds % 60;
     return '$minutes:${seconds.toString().padLeft(2, '0')}';
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'artist': artist,
+        'album': album,
+        'coverUrl': coverUrl,
+        'durationMs': durationMs,
+        'source': source.name,
+      };
+
+  factory TrackModel.fromJson(Map<String, dynamic> json) {
+    final srcName = json['source'] as String? ?? 'yandex';
+    return TrackModel(
+      id: json['id']?.toString() ?? '',
+      title: json['title'] as String? ?? '',
+      artist: json['artist'] as String? ?? '',
+      album: json['album'] as String? ?? '',
+      coverUrl: json['coverUrl'] as String?,
+      durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
+      source: MusicSource.values.firstWhere(
+        (e) => e.name == srcName,
+        orElse: () => MusicSource.yandex,
+      ),
+    );
+  }
 }

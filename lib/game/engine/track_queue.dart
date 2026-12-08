@@ -1,5 +1,6 @@
 import 'dart:math';
 import '../../core/logger/app_logger.dart';
+import '../../core/storage/mistakes_store.dart';
 import '../../data/models/match_config.dart';
 import '../../data/models/playlist_model.dart';
 import '../../data/models/track_model.dart';
@@ -23,12 +24,17 @@ class TrackQueue {
 
   List<TrackModel> get pool => List.unmodifiable(_pool);
   List<TrackModel> get upcoming => List.unmodifiable(_queue);
-  String get resolvedTitle =>
-      config.format == GameFormat.roulette
-          ? 'Жанровая рулетка'
-          : (_activePlaylist?.title ?? config.headerTitle);
+  String get resolvedTitle {
+    if (config.isMistakesMode) return 'Работа над ошибками';
+    if (config.format == GameFormat.roulette) return 'Жанровая рулетка';
+    return _activePlaylist?.title ?? config.headerTitle;
+  }
 
   Future<bool> loadInitial() async {
+    if (config.isMistakesMode) {
+      return _loadMistakesPool();
+    }
+
     List<TrackModel> loaded;
     if (config.format == GameFormat.roulette) {
       loaded = await registry.loadRouletteTracks(limit: 65);
@@ -51,8 +57,40 @@ class TrackQueue {
     return true;
   }
 
+  Future<bool> _loadMistakesPool() async {
+    await MistakesStore.instance.init();
+    final mistakes = List<TrackModel>.from(MistakesStore.instance.tracks);
+    if (mistakes.isEmpty) return false;
+
+    final distractors = <TrackModel>[...mistakes];
+    if (distractors.length < 8) {
+      final cats = await registry.loadCategories();
+      if (cats.isNotEmpty) {
+        final extra = await registry.loadTracks(cats.first, limit: 25);
+        for (final t in extra) {
+          if (!distractors.any((e) => e.uniqueKey == t.uniqueKey)) {
+            distractors.add(t);
+          }
+        }
+      }
+    }
+    if (distractors.length < 4) return false;
+
+    _pool
+      ..clear()
+      ..addAll(distractors);
+    _queue
+      ..clear()
+      ..addAll(mistakes)
+      ..shuffle(_random);
+    return true;
+  }
+
   Future<TrackModel?> next() async {
-    if (_queue.isEmpty) await _replenish();
+    if (_queue.isEmpty) {
+      if (config.isMistakesMode) return null;
+      await _replenish();
+    }
     if (_queue.isEmpty) return null;
     return _queue.removeAt(0);
   }

@@ -33,6 +33,8 @@ abstract class MusicProvider {
     int pages = 3,
   });
 
+  Future<List<PlaylistModel>> searchArtists(String query, {int limit = 6});
+
   Future<List<TrackModel>> getPlaylistTracks(
     PlaylistModel playlist, {
     int limit = 60,

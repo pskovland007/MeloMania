@@ -54,6 +54,7 @@ class MatchConfig {
     required this.timeLimitSeconds,
     required this.answerStyle,
     this.isRandomTheme = false,
+    this.isMistakesMode = false,
   });
 
   final PlaylistModel? playlist;
@@ -64,6 +65,7 @@ class MatchConfig {
   final int timeLimitSeconds;
   final AnswerStyle answerStyle;
   final bool isRandomTheme;
+  final bool isMistakesMode;
 
   bool get isTimed =>
       format == GameFormat.blitz || endCondition == MatchEndCondition.byTime;
@@ -72,11 +74,13 @@ class MatchConfig {
       !isTimed && (format == GameFormat.survival || trackLimit <= 0);
 
   String get headerTitle {
+    if (isMistakesMode) return 'Работа над ошибками';
     if (format == GameFormat.roulette) return 'Жанровая рулетка';
     return playlist?.title ?? 'Случайная тема';
   }
 
   String get rulesBadge {
+    if (isMistakesMode) return 'Работа над ошибками • ${clipMode.title}';
     final parts = <String>[format.title];
     if (format != GameFormat.blitz && format != GameFormat.survival) {
       parts.add(clipMode.title);

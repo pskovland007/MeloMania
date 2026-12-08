@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import '../../core/storage/mistakes_store.dart';
 import '../../core/storage/settings_store.dart';
+import '../../core/storage/stats_store.dart';
 import '../../data/models/match_config.dart';
 import '../../data/models/quiz_mode.dart';
 import '../../data/models/quiz_question.dart';
@@ -85,6 +87,7 @@ class QuizController extends ChangeNotifier {
   DateTime? _roundStartedAt;
   Timer? _autoNextTimer;
   bool _disposed = false;
+  bool _matchRecorded = false;
 
   bool get isAudioPlaying =>
       phase == QuizPhase.playingClip || phase == QuizPhase.blitzListening;
@@ -113,7 +116,9 @@ class QuizController extends ChangeNotifier {
     final ok = await _queue.loadInitial();
     if (_disposed) return;
     if (!ok) {
-      errorMessage = 'В выбранной теме недостаточно треков (нужно минимум 4).';
+      errorMessage = config.isMistakesMode
+          ? 'В копилке нет треков для повторения.'
+          : 'В выбранной теме недостаточно треков (нужно минимум 4).';
       _setPhase(QuizPhase.error);
       return;
     }
@@ -201,9 +206,10 @@ class QuizController extends ChangeNotifier {
     selectedOptionIndex = chosenIndex;
     lastAnswerCorrect = isCorrect;
 
+    final modeUsed = activeClipMode;
     final enteredMania = stats.recordAnswer(
       isCorrect: isCorrect,
-      mode: activeClipMode,
+      mode: modeUsed,
       responseTimeMs: elapsedMs,
       usedReplay: usedReplay,
       extensionsUsed: extensionsUsed,
@@ -212,17 +218,29 @@ class QuizController extends ChangeNotifier {
       track: q.targetTrack,
     );
 
+    var clearedMistake = false;
     if (isCorrect) {
       enteredMania ? _hapticHeavy() : _hapticLight();
       _sfxPlayer.play(enteredMania ? SfxType.combo : SfxType.correct);
+      clearedMistake = await MistakesStore.instance.removeResolved(q.targetTrack);
     } else {
       _hapticVibrate();
       _sfxPlayer.play(SfxType.wrong);
+      unawaited(MistakesStore.instance.addMistake(q.targetTrack));
     }
+
+    unawaited(StatsStore.instance.recordSoloAnswer(
+      isCorrect: isCorrect,
+      mode: modeUsed,
+      currentStreak: stats.currentStreak,
+      enteredMania: enteredMania,
+      clearedMistake: clearedMistake,
+    ));
+
     _setPhase(QuizPhase.revealed);
 
     if (!isBlitz) {
-      final previewMs = _silenceSkipper.computeRevealPreviewMs(q.targetTrack, activeClipMode);
+      final previewMs = _silenceSkipper.computeRevealPreviewMs(q.targetTrack, modeUsed);
       _clipPlayer.playRevealPreview(previewStartMs: previewMs, volume: settings.musicVolume);
     }
 
@@ -237,9 +255,10 @@ class QuizController extends ChangeNotifier {
     await _clipPlayer.pause();
     final done = (_matchTimer?.isExpired ?? false) ||
         (isSurvival && stats.livesRemaining <= 0) ||
+        (config.isMistakesMode && _queue.upcoming.isEmpty) ||
         (!config.isTimed && !config.isInfiniteTracks && stats.answeredCount >= config.trackLimit);
     if (done) {
-      _setPhase(QuizPhase.finished);
+      _finishMatch();
       return;
     }
     await _loadNextRound();
@@ -249,6 +268,19 @@ class QuizController extends ChangeNotifier {
     _cancelAutoNext();
     _matchTimer?.pause();
     await _clipPlayer.stop();
+    _finishMatch();
+  }
+
+  void _finishMatch() {
+    if (!_matchRecorded) {
+      _matchRecorded = true;
+      unawaited(StatsStore.instance.recordSoloMatchFinished(
+        config: config,
+        score: stats.score,
+        correctCount: stats.correctCount,
+        answeredCount: stats.answeredCount,
+      ));
+    }
     _setPhase(QuizPhase.finished);
   }
 
@@ -291,6 +323,10 @@ class QuizController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    if (config.isMistakesMode && stats.answeredCount > 0) {
+      _finishMatch();
+      return;
+    }
     errorMessage = 'Не удалось воспроизвести треки. Проверьте сеть или журнал логов.';
     _setPhase(QuizPhase.error);
   }
@@ -318,7 +354,7 @@ class QuizController extends ChangeNotifier {
     if (_disposed || phase == QuizPhase.finished) return;
     _cancelAutoNext();
     _clipPlayer.stop();
-    _setPhase(QuizPhase.finished);
+    _finishMatch();
   }
 
   void _hapticLight() {

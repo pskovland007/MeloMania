@@ -69,6 +69,25 @@ class ProviderRegistry {
     return _mergeBatches(batches);
   }
 
+  Future<List<PlaylistModel>> searchArtists(String query, {int limit = 6}) async {
+    final providers = activeProviders;
+    if (providers.isEmpty || query.trim().isEmpty) return const [];
+    final batches = await Future.wait(
+      providers.map((p) => _safeCall(() => p.searchArtists(query, limit: limit), p)),
+    );
+    return _mergeBatches(batches);
+  }
+
+  Future<List<PlaylistModel>> searchCatalogAndArtists(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return const [];
+    final results = await Future.wait([
+      searchArtists(trimmed, limit: 4),
+      searchPlaylists(trimmed),
+    ]);
+    return [...results[0], ...results[1]];
+  }
+
   Future<PlaylistModel?> pickRandomPopularPlaylist() async {
     final providers = activeProviders;
     if (providers.isEmpty) return null;

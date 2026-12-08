@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../../core/logger/app_logger.dart';
+import '../../core/storage/mistakes_store.dart';
 import '../../core/storage/settings_store.dart';
+import '../../core/storage/stats_store.dart';
 import '../../data/models/duel_config.dart';
 import '../../data/models/duel_state.dart';
 import '../../data/models/match_config.dart';
@@ -79,6 +82,7 @@ class DuelController extends ChangeNotifier {
   int _lastAnswerTickSec = 99;
   bool verbalAnswerShown = false;
   bool isPaused = false;
+  bool _matchRecorded = false;
 
   String? _currentTrackUrl;
   Timer? _countdownTimer;
@@ -194,6 +198,17 @@ class DuelController extends ChangeNotifier {
     _cancelAllTimers();
     _matchTimer?.pause();
     _clipPlayer.stop();
+    _finishDuel();
+  }
+
+  void _finishDuel() {
+    if (!_matchRecorded && completedRounds > 0) {
+      _matchRecorded = true;
+      unawaited(StatsStore.instance.recordDuelFinished(
+        totalSteals: p1.stealsCount + p2.stealsCount,
+        maxStreak: max(p1.bestStreak, p2.bestStreak),
+      ));
+    }
     _setPhase(DuelPhase.finished);
   }
 
@@ -241,6 +256,8 @@ class DuelController extends ChangeNotifier {
     activeResponder = null;
 
     if (opponent.lockedOutForTrack) {
+      final q = currentQuestion;
+      if (q != null) unawaited(MistakesStore.instance.addMistake(q.targetTrack));
       lastOutcome = const DuelOutcomeBanner(
         winner: null,
         pointsDelta: 0,
@@ -277,7 +294,7 @@ class DuelController extends ChangeNotifier {
     final done = (_matchTimer?.isExpired ?? false) ||
         (!config.isTimed && config.trackLimit > 0 && completedRounds >= config.trackLimit);
     if (done) {
-      _setPhase(DuelPhase.finished);
+      _finishDuel();
       return;
     }
     await _prepareNextRound();
@@ -405,6 +422,8 @@ class DuelController extends ChangeNotifier {
 
   void _onTrackTimeUp() {
     if (_disposed || phase != DuelPhase.listening) return;
+    final q = currentQuestion;
+    if (q != null) unawaited(MistakesStore.instance.addMistake(q.targetTrack));
     lastOutcome = const DuelOutcomeBanner(
       winner: null,
       pointsDelta: 0,
@@ -452,7 +471,7 @@ class DuelController extends ChangeNotifier {
     if (_disposed || phase == DuelPhase.finished) return;
     _cancelAllTimers();
     _clipPlayer.stop();
-    _setPhase(DuelPhase.finished);
+    _finishDuel();
   }
 
   void _cancelAnswerTimer() {

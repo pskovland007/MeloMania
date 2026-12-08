@@ -17,6 +17,9 @@ class HomeCategoriesGrid extends StatelessWidget {
     required this.onOpenSources,
     required this.onSelectPlaylist,
     required this.onPreviewTracks,
+    this.isFavorite,
+    this.onToggleFavorite,
+    this.emptyMessage,
   });
 
   final bool hasSources;
@@ -28,6 +31,9 @@ class HomeCategoriesGrid extends StatelessWidget {
   final VoidCallback onOpenSources;
   final ValueChanged<PlaylistModel> onSelectPlaylist;
   final ValueChanged<PlaylistModel> onPreviewTracks;
+  final bool Function(PlaylistModel)? isFavorite;
+  final ValueChanged<PlaylistModel>? onToggleFavorite;
+  final String? emptyMessage;
 
   @override
   Widget build(BuildContext context) {
@@ -39,9 +45,10 @@ class HomeCategoriesGrid extends StatelessWidget {
     if (categories.isEmpty) {
       return Center(
         child: Text(
-          isSearchActive
-              ? 'Популярные плейлисты не найдены.'
-              : 'Список категорий пуст. Нажмите «Обновить» или проверьте источники в настройках.',
+          emptyMessage ??
+              (isSearchActive
+                  ? 'Плейлисты и артисты не найдены.'
+                  : 'Список категорий пуст. Нажмите «Обновить» или проверьте источники в настройках.'),
           style: TextStyle(color: t.textSecondary),
           textAlign: TextAlign.center,
         ),
@@ -60,6 +67,8 @@ class HomeCategoriesGrid extends StatelessWidget {
         return CategoryCard(
           playlist: item,
           selected: selectedPlaylist?.uniqueKey == item.uniqueKey,
+          isFavorite: isFavorite?.call(item) ?? false,
+          onToggleFavorite: onToggleFavorite == null ? null : () => onToggleFavorite!(item),
           onTap: () => onSelectPlaylist(item),
           onPreviewTracks: () => onPreviewTracks(item),
         );

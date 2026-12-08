@@ -10,6 +10,7 @@ class HomeControlsBar extends StatelessWidget {
     required this.onSearchSubmitted,
     required this.onSearchCleared,
     required this.onRefreshBatch,
+    required this.onOpenStats,
     required this.onOpenSettings,
   });
 
@@ -19,6 +20,7 @@ class HomeControlsBar extends StatelessWidget {
   final ValueChanged<String> onSearchSubmitted;
   final VoidCallback onSearchCleared;
   final VoidCallback onRefreshBatch;
+  final VoidCallback onOpenStats;
   final VoidCallback onOpenSettings;
 
   @override
@@ -34,7 +36,7 @@ class HomeControlsBar extends StatelessWidget {
             decoration: InputDecoration(
               isDense: true,
               contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-              hintText: 'Поиск плейлистов...',
+              hintText: 'Поиск плейлистов и артистов...',
               prefixIcon: const Icon(Icons.search_rounded, size: 20),
               suffixIcon: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -66,10 +68,28 @@ class HomeControlsBar extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 7),
         SizedBox(
-          width: 42,
-          height: 42,
+          width: 40,
+          height: 40,
+          child: IconButton(
+            tooltip: 'Рекорды и достижения',
+            padding: EdgeInsets.zero,
+            style: IconButton.styleFrom(
+              backgroundColor: t.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(t.buttonRadius),
+                side: BorderSide(color: t.cardBorder),
+              ),
+            ),
+            onPressed: onOpenStats,
+            icon: Icon(Icons.emoji_events_outlined, size: 20, color: t.warning),
+          ),
+        ),
+        const SizedBox(width: 7),
+        SizedBox(
+          width: 40,
+          height: 40,
           child: IconButton(
             tooltip: 'Настройки',
             padding: EdgeInsets.zero,
