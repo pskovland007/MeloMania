@@ -5,13 +5,15 @@ enum GameFormat {
   classic,
   blitz,
   survival,
-  roulette;
+  roulette,
+  guessYear;
 
   String get title => switch (this) {
         GameFormat.classic => 'Классика',
         GameFormat.blitz => 'Блиц',
         GameFormat.survival => 'Выживание',
         GameFormat.roulette => 'Рулетка',
+        GameFormat.guessYear => 'Угадай год',
       };
 
   String get description => switch (this) {
@@ -19,6 +21,7 @@ enum GameFormat {
         GameFormat.blitz => 'Трек играет непрерывно — жми быстрее!',
         GameFormat.survival => '3 жизни, ускорение 5с → 3с → 1с',
         GameFormat.roulette => 'Случайный микс из разных жанров',
+        GameFormat.guessYear => 'Определи год релиза трека на шкале времени',
       };
 }
 

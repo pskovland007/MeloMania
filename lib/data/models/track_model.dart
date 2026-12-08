@@ -22,6 +22,7 @@ class TrackModel {
     required this.source,
     this.album = '',
     this.coverUrl,
+    this.releaseYear,
   });
 
   final String id;
@@ -31,8 +32,11 @@ class TrackModel {
   final String? coverUrl;
   final int durationMs;
   final MusicSource source;
+  final int? releaseYear;
 
   String get uniqueKey => '${source.name}:$id';
+  bool get hasValidYear =>
+      releaseYear != null && releaseYear! >= 1950 && releaseYear! <= 2030;
 
   String get formattedDuration {
     if (durationMs <= 0) return '--:--';
@@ -50,6 +54,7 @@ class TrackModel {
         'coverUrl': coverUrl,
         'durationMs': durationMs,
         'source': source.name,
+        'releaseYear': releaseYear,
       };
 
   factory TrackModel.fromJson(Map<String, dynamic> json) {
@@ -65,6 +70,7 @@ class TrackModel {
         (e) => e.name == srcName,
         orElse: () => MusicSource.yandex,
       ),
+      releaseYear: (json['releaseYear'] as num?)?.toInt(),
     );
   }
 }

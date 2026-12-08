@@ -74,7 +74,20 @@ class YandexParser {
       coverUrl: normalizeCover(coverUri),
       durationMs: (raw['durationMs'] as num?)?.toInt() ?? 0,
       source: MusicSource.yandex,
+      releaseYear: _parseYear(firstAlbum, raw),
     );
+  }
+
+  static int? _parseYear(Map<String, dynamic>? album, Map<String, dynamic> track) {
+    final direct = (album?['year'] as num?)?.toInt() ?? (track['year'] as num?)?.toInt();
+    if (direct != null && direct >= 1950 && direct <= 2030) return direct;
+    final dateStr =
+        (album?['releaseDate'] as String?) ?? (track['releaseDate'] as String?);
+    if (dateStr != null && dateStr.length >= 4) {
+      final y = int.tryParse(dateStr.substring(0, 4));
+      if (y != null && y >= 1950 && y <= 2030) return y;
+    }
+    return null;
   }
 
   static String? normalizeCover(String? raw) {

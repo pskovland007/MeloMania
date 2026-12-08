@@ -77,6 +77,8 @@ class QuizController extends ChangeNotifier {
   QuizPhase phase = QuizPhase.loadingPool;
   QuizQuestion? currentQuestion;
   int? selectedOptionIndex;
+  int? submittedYear;
+  int? yearDelta;
   bool? lastAnswerCorrect;
   String? errorMessage;
   double clipProgress = 0.0;
@@ -93,6 +95,7 @@ class QuizController extends ChangeNotifier {
       phase == QuizPhase.playingClip || phase == QuizPhase.blitzListening;
   bool get isSurvival => config.format == GameFormat.survival;
   bool get isBlitz => config.format == GameFormat.blitz;
+  bool get isGuessYear => config.format == GameFormat.guessYear;
   bool get canExtend =>
       !isBlitz &&
       extensionsUsed < maxExtensionsPerTrack &&
@@ -118,7 +121,9 @@ class QuizController extends ChangeNotifier {
     if (!ok) {
       errorMessage = config.isMistakesMode
           ? 'В копилке нет треков для повторения.'
-          : 'В выбранной теме недостаточно треков (нужно минимум 4).';
+          : (isGuessYear
+              ? 'В этом плейлисте недостаточно треков с указанным годом релиза.'
+              : 'В выбранной теме недостаточно треков (нужно минимум 4).');
       _setPhase(QuizPhase.error);
       return;
     }
@@ -189,6 +194,56 @@ class QuizController extends ChangeNotifier {
     final q = currentQuestion;
     if (q == null) return;
     await _finalizeAnswer(isCorrect: optionIndex == q.correctIndex, chosenIndex: optionIndex);
+  }
+
+  Future<void> submitYearGuess(int guessedYear) async {
+    if (!isGuessYear ||
+        (phase != QuizPhase.playingClip && phase != QuizPhase.awaitingAnswer)) {
+      return;
+    }
+    final q = currentQuestion;
+    final actualYear = q?.targetTrack.releaseYear;
+    if (q == null || actualYear == null) return;
+
+    await _clipPlayer.pause();
+    _matchTimer?.pause();
+
+    final delta = (guessedYear - actualYear).abs();
+    submittedYear = guessedYear;
+    yearDelta = delta;
+    final isCorrect = delta <= 5;
+    lastAnswerCorrect = isCorrect;
+
+    final enteredMania = stats.recordYearAnswer(
+      deltaYears: delta,
+      extensionsUsed: extensionsUsed,
+      track: q.targetTrack,
+    );
+
+    if (isCorrect) {
+      enteredMania ? _hapticHeavy() : _hapticLight();
+      _sfxPlayer.play(enteredMania ? SfxType.combo : SfxType.correct);
+    } else {
+      _hapticVibrate();
+      _sfxPlayer.play(SfxType.wrong);
+    }
+
+    unawaited(StatsStore.instance.recordSoloAnswer(
+      isCorrect: isCorrect,
+      mode: activeClipMode,
+      currentStreak: stats.currentStreak,
+      enteredMania: enteredMania,
+      clearedMistake: false,
+    ));
+
+    _setPhase(QuizPhase.revealed);
+    final previewMs = _silenceSkipper.computeRevealPreviewMs(q.targetTrack, activeClipMode);
+    _clipPlayer.playRevealPreview(previewStartMs: previewMs, volume: settings.musicVolume);
+
+    _cancelAutoNext();
+    _autoNextTimer = Timer(const Duration(milliseconds: 3500), () {
+      if (!_disposed && phase == QuizPhase.revealed) nextRound();
+    });
   }
 
   Future<void> _finalizeAnswer({required bool isCorrect, int? chosenIndex}) async {
@@ -286,6 +341,8 @@ class QuizController extends ChangeNotifier {
 
   Future<void> _loadNextRound() async {
     selectedOptionIndex = null;
+    submittedYear = null;
+    yearDelta = null;
     lastAnswerCorrect = null;
     usedReplay = false;
     extensionsUsed = 0;

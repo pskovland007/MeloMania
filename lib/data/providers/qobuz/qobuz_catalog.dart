@@ -138,7 +138,6 @@ class QobuzCatalog {
     }
     if (tracks.length >= 6) return tracks;
 
-    // Fallback: поиск треков по имени исполнителя
     final fallbackUri = Uri.parse('${QobuzAuth.apiBase}/track/search').replace(
       queryParameters: {'query': artist.title, 'limit': '${limit.clamp(20, 50)}'},
     );
@@ -247,6 +246,23 @@ class QobuzCatalog {
       coverUrl: (image?['large'] as String?) ?? (image?['small'] as String?),
       durationMs: ((raw['duration'] as num?)?.toInt() ?? 0) * 1000,
       source: MusicSource.qobuz,
+      releaseYear: _parseYear(album, raw),
     );
+  }
+
+  int? _parseYear(Map<String, dynamic>? album, Map<String, dynamic> track) {
+    final orig = (album?['release_date_original'] as String?) ??
+        (track['release_date_original'] as String?);
+    if (orig != null && orig.length >= 4) {
+      final y = int.tryParse(orig.substring(0, 4));
+      if (y != null && y >= 1950 && y <= 2030) return y;
+    }
+    final ts = (album?['released_at'] as num?)?.toInt() ??
+        (track['release_date_download'] as num?)?.toInt();
+    if (ts != null && ts > 0) {
+      final y = DateTime.fromMillisecondsSinceEpoch(ts * 1000, isUtc: true).year;
+      if (y >= 1950 && y <= 2030) return y;
+    }
+    return null;
   }
 }

@@ -178,10 +178,10 @@ class _HomeScreenState extends State<HomeScreen> {
     ));
   }
 
-  void _openDuelLobby() {
+  void _openDuelLobby(PlaylistModel? active) {
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => DuelLobbyScreen(
-        initialPlaylist: _selectedPlaylist,
+        initialPlaylist: active,
         initialMode: _selectedMode,
         settings: widget.settings,
         registry: widget.registry,
@@ -259,6 +259,16 @@ class _HomeScreenState extends State<HomeScreen> {
                               answerStyle: AnswerStyle.fourOptions,
                               isRandomTheme: activeSelected == null,
                             )),
+                            onQuickGuessYear: () => _launchSolo(MatchConfig(
+                              playlist: activeSelected,
+                              format: GameFormat.guessYear,
+                              clipMode: QuizMode.intro5s,
+                              endCondition: MatchEndCondition.byTracks,
+                              trackLimit: widget.settings.tracksPerRound,
+                              timeLimitSeconds: 180,
+                              answerStyle: AnswerStyle.fourOptions,
+                              isRandomTheme: activeSelected == null,
+                            )),
                             onQuickSurvival: () => _launchSolo(MatchConfig(
                               playlist: activeSelected,
                               format: GameFormat.survival,
@@ -329,7 +339,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 answerStyle: AnswerStyle.fourOptions,
                               ));
                             },
-                            onOpenDuel: _openDuelLobby,
+                            onOpenDuel: () => _openDuelLobby(activeSelected),
                             onOpenLobby: () => Navigator.of(context).push(MaterialPageRoute<void>(
                               builder: (_) => MatchLobbyScreen(
                                 initialPlaylist: activeSelected,

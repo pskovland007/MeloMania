@@ -81,4 +81,45 @@ class QuizStats {
     }
     return enteredMania;
   }
+
+  bool recordYearAnswer({
+    required int deltaYears,
+    required int extensionsUsed,
+    required TrackModel track,
+  }) {
+    answeredCount++;
+    final basePts = switch (deltaYears) {
+      0 => 200,
+      <= 2 => 140,
+      <= 5 => 75,
+      _ => 0,
+    };
+
+    if (basePts <= 0) {
+      currentStreak = 0;
+      lastBreakdown = null;
+      history.add(RoundTrackRecord(track: track, isCorrect: false, pointsEarned: 0));
+      return false;
+    }
+
+    correctCount++;
+    currentStreak++;
+    if (currentStreak > bestStreak) bestStreak = currentStreak;
+    final enteredMania = currentStreak == ScoreCalculator.maniaStreakThreshold;
+    if (enteredMania) maniaActivations++;
+
+    final factor = (1.0 - extensionsUsed * 0.2).clamp(0.4, 1.0);
+    final maniaMult = isManiaActive ? 2 : 1;
+    final total = (basePts * factor).round() * maniaMult;
+
+    lastBreakdown = ScoreBreakdown(
+      totalPoints: total,
+      basePoints: basePts,
+      speedBonus: 0,
+      maniaMultiplier: maniaMult,
+    );
+    score += total;
+    history.add(RoundTrackRecord(track: track, isCorrect: true, pointsEarned: total));
+    return enteredMania;
+  }
 }

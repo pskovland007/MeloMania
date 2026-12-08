@@ -9,7 +9,7 @@ import '../../data/providers/provider_registry.dart';
 import '../widgets/themed_background.dart';
 import 'duel_draft_screen.dart';
 import 'duel_screen.dart';
-import 'wifi_buzzers_lobby_screen.dart';
+import 'party_lobby_screen.dart';
 
 class DuelLobbyScreen extends StatefulWidget {
   const DuelLobbyScreen({
@@ -60,6 +60,10 @@ class _DuelLobbyScreenState extends State<DuelLobbyScreen> {
   void _startDuel() {
     final p1Name = _p1Ctrl.text.trim().isEmpty ? 'Красная' : _p1Ctrl.text.trim();
     final p2Name = _p2Ctrl.text.trim().isEmpty ? 'Синяя' : _p2Ctrl.text.trim();
+    final effectiveStyle =
+        _inputMode == DuelInputMode.wifiArena && _answerStyle == AnswerStyle.verbal
+            ? AnswerStyle.fourOptions
+            : _answerStyle;
 
     final config = DuelConfig(
       playlist: _themeSource == DuelThemeSource.selected ? widget.initialPlaylist : null,
@@ -69,7 +73,7 @@ class _DuelLobbyScreenState extends State<DuelLobbyScreen> {
       endCondition: _isBlitz ? MatchEndCondition.byTime : _endCondition,
       trackLimit: _trackLimit,
       timeLimitSeconds: _timeLimitSeconds,
-      answerStyle: _answerStyle,
+      answerStyle: effectiveStyle,
       inputMode: _inputMode,
       player1Name: p1Name,
       player2Name: p2Name,
@@ -88,7 +92,7 @@ class _DuelLobbyScreenState extends State<DuelLobbyScreen> {
 
     Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
       builder: (_) => config.isWifiMode
-          ? WifiBuzzersLobbyScreen(
+          ? PartyLobbyScreen(
               config: config,
               settings: widget.settings,
               registry: widget.registry,
@@ -105,15 +109,31 @@ class _DuelLobbyScreenState extends State<DuelLobbyScreen> {
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
     final showTimer = _isBlitz || _endCondition == MatchEndCondition.byTime;
+    final isWifi = _inputMode != DuelInputMode.singleDevice;
+    final isArena = _inputMode == DuelInputMode.wifiArena;
+
     final buttonText = _themeSource == DuelThemeSource.draft5to1
         ? 'ПЕРЕЙТИ К ОТСЕВУ 5 → 1'
-        : (_inputMode == DuelInputMode.wifiBuzzers
-            ? 'ПОДКЛЮЧИТЬ КНОПКИ ПО WI-FI'
-            : 'НАЧАТЬ MELODUEL');
+        : (isArena
+            ? 'ОТКРЫТЬ КВИЗ-АРЕНУ (QR)'
+            : (isWifi ? 'ПОДКЛЮЧИТЬ 2–6 КОМАНД (QR)' : 'НАЧАТЬ MELODUEL'));
+
+    final modeHint = switch (_inputMode) {
+      DuelInputMode.singleDevice =>
+        'Дуэль вдвоём на одном телефоне (переворот 180°) или на клавиатуре ПК.',
+      DuelInputMode.wifiBuzzers =>
+        'От 2 до 6 команд по Wi-Fi (QR-код): каждый выбирает имя, цвет и эмодзи. Кто быстрее нажал — тот отвечает!',
+      DuelInputMode.wifiArena =>
+        'Формат Kahoot (2–6 команд по Wi-Fi): все одновременно отвечают на 4 варианта со своих телефонов на скорость.',
+    };
+
+    final allowedStyles = isArena
+        ? [AnswerStyle.fourOptions, AnswerStyle.artistOnly]
+        : AnswerStyle.values;
 
     return Scaffold(
       extendBodyBehindAppBar: true,
-      appBar: AppBar(title: const Text('MeloDuel — Настройка')),
+      appBar: AppBar(title: const Text('Дуэль и Вечеринка')),
       body: ThemedBackground(
         child: SafeArea(
           child: Center(
@@ -129,75 +149,78 @@ class _DuelLobbyScreenState extends State<DuelLobbyScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('Управление',
+                              Text('Формат компании',
                                   style: TextStyle(
                                       color: t.textPrimary, fontWeight: FontWeight.w800)),
                               const SizedBox(height: 10),
-                              SizedBox(
-                                width: double.infinity,
-                                child: SegmentedButton<DuelInputMode>(
-                                  segments: const [
-                                    ButtonSegment(
-                                      value: DuelInputMode.singleDevice,
-                                      icon: Icon(Icons.smartphone_rounded, size: 17),
-                                      label: Text('Один экран'),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: DuelInputMode.values.map((m) {
+                                  final icon = switch (m) {
+                                    DuelInputMode.singleDevice => Icons.smartphone_rounded,
+                                    DuelInputMode.wifiBuzzers => Icons.touch_app_rounded,
+                                    DuelInputMode.wifiArena => Icons.groups_rounded,
+                                  };
+                                  return ChoiceChip(
+                                    avatar: Icon(icon, size: 16),
+                                    label: Text(m.title),
+                                    selected: _inputMode == m,
+                                    onSelected: (_) {
+                                      setState(() {
+                                        _inputMode = m;
+                                        if (m == DuelInputMode.wifiArena &&
+                                            _answerStyle == AnswerStyle.verbal) {
+                                          _answerStyle = AnswerStyle.fourOptions;
+                                        }
+                                      });
+                                    },
+                                  );
+                                }).toList(),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(modeHint,
+                                  style: TextStyle(color: t.textSecondary, fontSize: 12)),
+                            ],
+                          ),
+                        ),
+                        if (!isWifi) ...[
+                          const SizedBox(height: 12),
+                          ThemedCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('Игроки',
+                                    style: TextStyle(
+                                        color: t.textPrimary, fontWeight: FontWeight.w800)),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: _p1Ctrl,
+                                        decoration: const InputDecoration(
+                                          isDense: true,
+                                          labelText: 'Красная',
+                                        ),
+                                      ),
                                     ),
-                                    ButtonSegment(
-                                      value: DuelInputMode.wifiBuzzers,
-                                      icon: Icon(Icons.qr_code_2_rounded, size: 17),
-                                      label: Text('Кнопки Wi-Fi'),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: TextField(
+                                        controller: _p2Ctrl,
+                                        decoration: const InputDecoration(
+                                          isDense: true,
+                                          labelText: 'Синяя',
+                                        ),
+                                      ),
                                     ),
                                   ],
-                                  selected: {_inputMode},
-                                  onSelectionChanged: (s) =>
-                                      setState(() => _inputMode = s.first),
-                                ),
-                              ),
-                              if (_inputMode == DuelInputMode.wifiBuzzers) ...[
-                                const SizedBox(height: 8),
-                                Text(
-                                  'Это устройство воспроизводит музыку, а другие смартфоны становятся Красной и Синей кнопками через QR-код.',
-                                  style: TextStyle(color: t.textSecondary, fontSize: 12),
                                 ),
                               ],
-                            ],
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 12),
-                        ThemedCard(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Команды / Игроки',
-                                  style: TextStyle(
-                                      color: t.textPrimary, fontWeight: FontWeight.w800)),
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: TextField(
-                                      controller: _p1Ctrl,
-                                      decoration: const InputDecoration(
-                                        isDense: true,
-                                        labelText: 'Красная',
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: TextField(
-                                      controller: _p2Ctrl,
-                                      decoration: const InputDecoration(
-                                        isDense: true,
-                                        labelText: 'Синяя',
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
+                        ],
                         const SizedBox(height: 12),
                         ThemedCard(
                           child: Column(
@@ -231,7 +254,7 @@ class _DuelLobbyScreenState extends State<DuelLobbyScreen> {
                               if (_themeSource == DuelThemeSource.draft5to1) ...[
                                 const SizedBox(height: 6),
                                 Text(
-                                  'Выпадут 5 случайных тем — вы по очереди уберёте лишние до одной.',
+                                  'Выпадут 5 случайных тем — игроки по очереди уберут лишние до одной.',
                                   style: TextStyle(color: t.textSecondary, fontSize: 12),
                                 ),
                               ],
@@ -245,7 +268,7 @@ class _DuelLobbyScreenState extends State<DuelLobbyScreen> {
                             children: [
                               SwitchListTile(
                                 contentPadding: EdgeInsets.zero,
-                                title: const Text('Блиц-дуэль на время'),
+                                title: const Text('Блиц на время'),
                                 subtitle: Text(
                                   'Ускоренный темп с общим таймером раунда',
                                   style: TextStyle(color: t.textSecondary, fontSize: 12),
@@ -294,7 +317,7 @@ class _DuelLobbyScreenState extends State<DuelLobbyScreen> {
                               Wrap(
                                 spacing: 8,
                                 runSpacing: 8,
-                                children: AnswerStyle.values.map((st) {
+                                children: allowedStyles.map((st) {
                                   return ChoiceChip(
                                     label: Text(st.title),
                                     selected: _answerStyle == st,
@@ -320,9 +343,7 @@ class _DuelLobbyScreenState extends State<DuelLobbyScreen> {
                           padding: const EdgeInsets.symmetric(vertical: 15),
                         ),
                         icon: Icon(
-                          _inputMode == DuelInputMode.wifiBuzzers
-                              ? Icons.qr_code_2_rounded
-                              : Icons.sports_esports_rounded,
+                          isWifi ? Icons.qr_code_2_rounded : Icons.sports_esports_rounded,
                         ),
                         label: Text(
                           buttonText,

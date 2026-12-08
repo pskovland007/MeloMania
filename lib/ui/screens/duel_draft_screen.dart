@@ -8,7 +8,7 @@ import '../../data/providers/provider_registry.dart';
 import '../../data/providers/theme_generator.dart';
 import '../widgets/themed_background.dart';
 import 'duel_screen.dart';
-import 'wifi_buzzers_lobby_screen.dart';
+import 'party_lobby_screen.dart';
 
 class DuelDraftScreen extends StatefulWidget {
   const DuelDraftScreen({
@@ -90,7 +90,7 @@ class _DuelDraftScreenState extends State<DuelDraftScreen> {
         if (!mounted) return;
         Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
           builder: (_) => nextConfig.isWifiMode
-              ? WifiBuzzersLobbyScreen(
+              ? PartyLobbyScreen(
                   config: nextConfig,
                   settings: widget.settings,
                   registry: widget.registry,

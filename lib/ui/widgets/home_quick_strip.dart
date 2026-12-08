@@ -8,6 +8,7 @@ class HomeQuickStrip extends StatelessWidget {
     required this.onQuickBlitz,
     required this.onQuickSurvival,
     required this.onQuickRoulette,
+    required this.onQuickGuessYear,
     this.mistakesCount = 0,
     this.onQuickMistakes,
   });
@@ -16,6 +17,7 @@ class HomeQuickStrip extends StatelessWidget {
   final VoidCallback onQuickBlitz;
   final VoidCallback onQuickSurvival;
   final VoidCallback onQuickRoulette;
+  final VoidCallback onQuickGuessYear;
   final int mistakesCount;
   final VoidCallback? onQuickMistakes;
 
@@ -40,6 +42,14 @@ class HomeQuickStrip extends StatelessWidget {
             color: t.warning,
             tokens: t,
             onTap: onQuickBlitz,
+          ),
+          const SizedBox(width: 8),
+          _QuickPill(
+            icon: Icons.calendar_month_rounded,
+            label: 'Угадай год',
+            color: const Color(0xFF22C55E),
+            tokens: t,
+            onTap: onQuickGuessYear,
           ),
           const SizedBox(width: 8),
           _QuickPill(

@@ -108,11 +108,35 @@ class _QuizRevealCardState extends State<QuizRevealCard>
                 ),
               ),
               const SizedBox(height: 2),
-              Text(
-                widget.track.artist,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: t.textSecondary, fontSize: 13),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.track.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: t.textSecondary, fontSize: 13),
+                    ),
+                  ),
+                  if (widget.track.hasValidYear) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: t.accentPrimary.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        '${widget.track.releaseYear} г.',
+                        style: TextStyle(
+                          color: t.accentPrimary,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ],
           ),

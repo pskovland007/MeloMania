@@ -39,6 +39,7 @@ class LobbyRulesCard extends StatelessWidget {
     final showEndToggle = format != GameFormat.blitz && format != GameFormat.survival;
     final showTimePicker =
         format == GameFormat.blitz || endCondition == MatchEndCondition.byTime;
+    final showAnswerStyle = format != GameFormat.guessYear;
 
     return ThemedCard(
       child: Column(
@@ -105,20 +106,22 @@ class LobbyRulesCard extends StatelessWidget {
               }).toList(),
             ),
           ],
-          const SizedBox(height: 14),
-          Text('Способ ответа', style: TextStyle(color: t.textSecondary, fontSize: 12)),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: AnswerStyle.values.map((style) {
-              return ChoiceChip(
-                label: Text(style.title),
-                selected: answerStyle == style,
-                onSelected: (_) => onAnswerStyleChanged(style),
-              );
-            }).toList(),
-          ),
+          if (showAnswerStyle) ...[
+            const SizedBox(height: 14),
+            Text('Способ ответа', style: TextStyle(color: t.textSecondary, fontSize: 12)),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: AnswerStyle.values.map((style) {
+                return ChoiceChip(
+                  label: Text(style.title),
+                  selected: answerStyle == style,
+                  onSelected: (_) => onAnswerStyleChanged(style),
+                );
+              }).toList(),
+            ),
+          ],
         ],
       ),
     );

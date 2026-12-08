@@ -27,6 +27,11 @@ class TrackQueue {
   String get resolvedTitle {
     if (config.isMistakesMode) return 'Работа над ошибками';
     if (config.format == GameFormat.roulette) return 'Жанровая рулетка';
+    if (config.format == GameFormat.guessYear) {
+      return _activePlaylist != null
+          ? '${_activePlaylist!.title} • Год'
+          : 'Угадай год';
+    }
     return _activePlaylist?.title ?? config.headerTitle;
   }
 
@@ -44,10 +49,13 @@ class TrackQueue {
         _activePlaylist = await registry.pickRandomPopularPlaylist();
       }
       if (_activePlaylist == null) return false;
-      loaded = await registry.loadTracks(_activePlaylist!, limit: 70);
+      loaded = await registry.loadTracks(_activePlaylist!, limit: 75);
     }
 
-    final valid = loaded.where((t) => t.title.isNotEmpty).toList();
+    var valid = loaded.where((t) => t.title.isNotEmpty).toList();
+    if (config.format == GameFormat.guessYear) {
+      valid = valid.where((t) => t.hasValidYear).toList();
+    }
     if (valid.length < 4) return false;
 
     _pool
@@ -97,7 +105,10 @@ class TrackQueue {
 
   Future<void> _replenish() async {
     if (_activePlaylist?.kind == PlaylistKind.wave) {
-      final more = await registry.loadTracks(_activePlaylist!, limit: 25);
+      var more = await registry.loadTracks(_activePlaylist!, limit: 25);
+      if (config.format == GameFormat.guessYear) {
+        more = more.where((t) => t.hasValidYear).toList();
+      }
       if (more.isNotEmpty) {
         for (final t in more) {
           if (!_pool.any((e) => e.uniqueKey == t.uniqueKey)) _pool.add(t);

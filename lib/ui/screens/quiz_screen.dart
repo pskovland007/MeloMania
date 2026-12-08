@@ -14,6 +14,7 @@ import '../widgets/quiz_top_bar.dart';
 import '../widgets/themed_background.dart';
 import '../widgets/verbal_answer_panel.dart';
 import '../widgets/visualizers/theme_visualizer.dart';
+import '../widgets/year_guess_panel.dart';
 import 'result_screen.dart';
 
 class QuizScreen extends StatefulWidget {
@@ -61,7 +62,8 @@ class _QuizScreenState extends State<QuizScreen> {
         _ctrl.nextRound();
         return true;
       }
-      if (widget.config.answerStyle == AnswerStyle.verbal &&
+      if (!_ctrl.isGuessYear &&
+          widget.config.answerStyle == AnswerStyle.verbal &&
           (_ctrl.phase == QuizPhase.playingClip || _ctrl.phase == QuizPhase.awaitingAnswer)) {
         _ctrl.revealVerbalAnswer();
         return true;
@@ -87,7 +89,8 @@ class _QuizScreenState extends State<QuizScreen> {
       return false;
     }
 
-    if (widget.config.answerStyle != AnswerStyle.verbal &&
+    if (!_ctrl.isGuessYear &&
+        widget.config.answerStyle != AnswerStyle.verbal &&
         (_ctrl.phase == QuizPhase.playingClip || _ctrl.phase == QuizPhase.awaitingAnswer)) {
       final optionIdx = switch (key) {
         LogicalKeyboardKey.digit1 || LogicalKeyboardKey.numpad1 || LogicalKeyboardKey.keyA => 0,
@@ -149,7 +152,9 @@ class _QuizScreenState extends State<QuizScreen> {
     final roundText = _ctrl.currentQuestion?.roundLabel ?? 'Подготовка';
     final sub = _ctrl.isBlitz
         ? '$roundText • Блиц'
-        : '$roundText • ${_ctrl.activeClipMode.title}';
+        : (_ctrl.isGuessYear
+            ? '$roundText • Угадай год'
+            : '$roundText • ${_ctrl.activeClipMode.title}');
     final backdropCover = _ctrl.phase == QuizPhase.revealed
         ? _ctrl.currentQuestion?.targetTrack.coverUrl
         : null;
@@ -237,7 +242,9 @@ class _QuizScreenState extends State<QuizScreen> {
         ? 'Слушаем трек — жми быстрее!'
         : (_ctrl.isAudioPlaying
             ? 'Слушаем (${_ctrl.activeClipMode.title})...'
-            : (revealed ? 'Правильный ответ' : 'Твой ответ!'));
+            : (revealed
+                ? 'Правильный ответ'
+                : (_ctrl.isGuessYear ? 'Выбери год релиза!' : 'Твой ответ!')));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -278,6 +285,14 @@ class _QuizScreenState extends State<QuizScreen> {
   }
 
   Widget _answerArea(bool revealed) {
+    if (_ctrl.isGuessYear) {
+      return YearGuessPanel(
+        revealed: revealed,
+        actualYear: _ctrl.currentQuestion!.targetTrack.releaseYear ?? 2000,
+        submittedYear: _ctrl.submittedYear,
+        onSubmit: _ctrl.submitYearGuess,
+      );
+    }
     if (_ctrl.phase == QuizPhase.blitzListening) {
       return BlitzBuzzerPanel(
         elapsedMs: _ctrl.blitzElapsedMs,
