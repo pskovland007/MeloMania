@@ -3,7 +3,7 @@ import 'app_theme_tokens.dart';
 import 'app_theme_type.dart';
 
 const AppThemeTokens neonThemeTokens = AppThemeTokens(
-  type: AppThemeType.neon,
+  themeType: AppThemeType.neon,
   bgPrimary: Color(0xFF070812),
   bgSecondary: Color(0xFF101326),
   blobPrimary: Color(0xFF00F0FF),

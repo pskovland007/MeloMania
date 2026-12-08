@@ -1,0 +1,85 @@
+import '../../models/playlist_model.dart';
+import '../../models/track_model.dart';
+
+class YandexParser {
+  YandexParser._();
+
+  static PlaylistModel parsePlaylist(
+    Map<String, dynamic> raw,
+    PlaylistKind kind,
+  ) {
+    final owner = raw['owner'] as Map<String, dynamic>?;
+    final ownerUid = (owner?['uid'] ?? raw['uid'])?.toString();
+    final playlistKind = raw['kind']?.toString();
+    final cover = raw['cover'] as Map<String, dynamic>?;
+    final coverUri = (raw['ogImage'] as String?) ??
+        (cover?['uri'] as String?) ??
+        ((cover?['itemsUri'] as List<dynamic>?)?.firstOrNull as String?);
+
+    return PlaylistModel(
+      id: '${ownerUid ?? '0'}_${playlistKind ?? '0'}',
+      title: (raw['title'] as String? ?? 'Плейлист').trim(),
+      subtitle: (raw['description'] as String? ?? '').trim(),
+      coverUrl: normalizeCover(coverUri),
+      trackCount: (raw['trackCount'] as num?)?.toInt() ?? 0,
+      source: MusicSource.yandex,
+      kind: kind,
+      ownerUid: ownerUid,
+      playlistKind: playlistKind,
+    );
+  }
+
+  static List<TrackModel> extractTracks(List<dynamic> rawList, int limit) {
+    final result = <TrackModel>[];
+    for (final entry in rawList) {
+      if (entry is! Map<String, dynamic>) continue;
+      final trackMap = entry['track'] is Map<String, dynamic>
+          ? entry['track'] as Map<String, dynamic>
+          : entry;
+      final parsed = parseTrack(trackMap);
+      if (parsed != null) {
+        result.add(parsed);
+        if (result.length >= limit) break;
+      }
+    }
+    return result;
+  }
+
+  static TrackModel? parseTrack(Map<String, dynamic> raw) {
+    if (raw['available'] == false) return null;
+    final id = raw['id']?.toString();
+    final title = (raw['title'] as String? ?? '').trim();
+    if (id == null || id.isEmpty || title.isEmpty) return null;
+
+    final artistsRaw = raw['artists'] as List<dynamic>? ?? const [];
+    final artistNames = artistsRaw
+        .whereType<Map<String, dynamic>>()
+        .map((a) => (a['name'] as String? ?? '').trim())
+        .where((n) => n.isNotEmpty)
+        .toList();
+    final albums = raw['albums'] as List<dynamic>? ?? const [];
+    final firstAlbum = albums.whereType<Map<String, dynamic>>().firstOrNull;
+    final coverUri = (raw['coverUri'] as String?) ??
+        (raw['ogImage'] as String?) ??
+        (firstAlbum?['coverUri'] as String?);
+
+    return TrackModel(
+      id: id,
+      title: title,
+      artist: artistNames.isEmpty ? 'Неизвестный артист' : artistNames.join(', '),
+      album: (firstAlbum?['title'] as String? ?? '').trim(),
+      coverUrl: normalizeCover(coverUri),
+      durationMs: (raw['durationMs'] as num?)?.toInt() ?? 0,
+      source: MusicSource.yandex,
+    );
+  }
+
+  static String? normalizeCover(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    var url = raw.trim().replaceAll('%%', '400x400');
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      url = 'https://$url';
+    }
+    return url;
+  }
+}

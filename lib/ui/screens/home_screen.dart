@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
-import '../../core/config/app_config.dart';
 import '../../core/logger/app_logger.dart';
 import '../../core/storage/settings_store.dart';
 import '../../core/theme/app_theme_tokens.dart';
-import '../../core/theme/app_theme_type.dart';
 import '../../core/theme/theme_manager.dart';
-import '../../core/updater/github_release_api.dart';
+import '../../data/models/playlist_model.dart';
+import '../../data/providers/provider_registry.dart';
 import '../widgets/brand_header.dart';
+import '../widgets/category_card.dart';
+import '../widgets/home_controls_bar.dart';
+import '../widgets/home_empty_state.dart';
+import '../widgets/playlist_tracks_sheet.dart';
 import '../widgets/themed_background.dart';
-import '../widgets/update_dialog.dart';
 import 'logs_screen.dart';
 import 'settings/settings_screen.dart';
 
@@ -17,167 +19,145 @@ class HomeScreen extends StatefulWidget {
     super.key,
     required this.settings,
     required this.themeManager,
+    required this.registry,
   });
 
   final SettingsStore settings;
   final ThemeManager themeManager;
+  final ProviderRegistry registry;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final _releaseApi = GitHubReleaseApi();
-  bool _checkingUpdates = false;
+  final _searchCtrl = TextEditingController();
+  List<PlaylistModel> _categories = const [];
+  bool _loading = false;
+  bool _isSearchActive = false;
 
-  void _openSettings() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => SettingsScreen(
-          settings: widget.settings,
-          themeManager: widget.themeManager,
-        ),
-      ),
-    );
+  @override
+  void initState() {
+    super.initState();
+    _loadCategories();
   }
 
-  void _openLogs() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const LogsScreen()),
-    );
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
-  Future<void> _checkUpdates() async {
-    setState(() => _checkingUpdates = true);
-    final result = await _releaseApi.checkForUpdates();
-    if (!mounted) return;
-    setState(() => _checkingUpdates = false);
-
-    if (result.status == UpdateCheckStatus.updateAvailable && result.release != null) {
-      await UpdateDialog.show(context, result.release!);
+  Future<void> _loadCategories() async {
+    if (!widget.registry.hasAnyConfiguredActiveProvider) {
+      setState(() {
+        _categories = const [];
+        _isSearchActive = false;
+        _loading = false;
+      });
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.message)));
+    setState(() {
+      _loading = true;
+      _isSearchActive = false;
+    });
+    final items = await widget.registry.loadCategories();
+    if (!mounted) return;
+    setState(() {
+      _categories = items;
+      _loading = false;
+    });
+  }
+
+  Future<void> _runSearch(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return _loadCategories();
+    setState(() {
+      _loading = true;
+      _isSearchActive = true;
+    });
+    final items = await widget.registry.searchPlaylists(trimmed);
+    if (!mounted) return;
+    setState(() {
+      _categories = items;
+      _loading = false;
+    });
+  }
+
+  Future<void> _switchSource(MusicSourceMode mode) async {
+    await widget.settings.setSourceMode(mode);
+    AppLogger.instance.info('HOME', 'Источник переключён: ${mode.name}');
+    _searchCtrl.clear();
+    await _loadCategories();
+  }
+
+  Future<void> _openSettings({int initialTab = 0}) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => SettingsScreen(
+        settings: widget.settings,
+        themeManager: widget.themeManager,
+        registry: widget.registry,
+        initialTab: initialTab,
+      ),
+    ));
+    if (mounted) _loadCategories();
   }
 
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
+    final w = MediaQuery.sizeOf(context).width;
+    final columns = w >= 920 ? 4 : (w >= 600 ? 3 : 2);
+
     return Scaffold(
       body: ThemedBackground(
         child: SafeArea(
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 920),
-              child: ListView(
-                padding: const EdgeInsets.all(20),
-                children: [
-                  BrandHeader(
-                    trailing: IconButton.filledTonal(
-                      tooltip: 'Настройки',
-                      onPressed: _openSettings,
-                      icon: const Icon(Icons.settings_rounded),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  ThemedCard(
-                    highlightBorder: true,
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(Icons.verified_rounded, color: t.accentPrimary),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Этап 1 готов • v${AppConfig.appVersion}',
-                              style: TextStyle(
-                                color: t.textPrimary,
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                              ),
+              constraints: const BoxConstraints(maxWidth: 1080),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    BrandHeader(
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton.filledTonal(
+                            tooltip: 'Журнал логов',
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(builder: (_) => const LogsScreen()),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Каркас, 3 темы оформления, адаптивные настройки, файловый логгер '
-                          'и автообновление с GitHub активны и готовы к проверке.',
-                          style: TextStyle(color: t.textSecondary, height: 1.4),
-                        ),
-                        const SizedBox(height: 14),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: AppThemeType.values.map((type) {
-                            return ChoiceChip(
-                              label: Text(type.title),
-                              selected: widget.themeManager.currentType == type,
-                              onSelected: (_) {
-                                widget.themeManager.setTheme(type);
-                                AppLogger.instance.info('HOME', 'Смена темы: ${type.title}');
-                              },
-                            );
-                          }).toList(),
-                        ),
-                      ],
+                            icon: const Icon(Icons.article_outlined),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton.filledTonal(
+                            tooltip: 'Настройки',
+                            onPressed: _openSettings,
+                            icon: const Icon(Icons.settings_rounded),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: [
-                      FilledButton.icon(
-                        onPressed: _openSettings,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: t.accentPrimary,
-                          foregroundColor: Colors.black,
-                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                        ),
-                        icon: const Icon(Icons.tune_rounded),
-                        label: const Text('Настройки'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: _openLogs,
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                        ),
-                        icon: const Icon(Icons.article_outlined),
-                        label: const Text('Журнал логов'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: _checkingUpdates ? null : _checkUpdates,
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                        ),
-                        icon: _checkingUpdates
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Icon(Icons.system_update_alt_rounded),
-                        label: const Text('Обновления'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  ThemedCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Следующие этапы',
-                            style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 10),
-                        _roadmapTile(t, Icons.cloud_sync_rounded, 'Этап 2 — Яндекс Музыка и Qobuz'),
-                        _roadmapTile(t, Icons.graphic_eq_rounded, 'Этап 3 — Аудиодвижок, Соло и МАНИЯ ×2'),
-                        _roadmapTile(t, Icons.sports_esports_rounded, 'Этап 4 — Режим на двоих (MeloDuel)'),
-                      ],
+                    const SizedBox(height: 16),
+                    HomeControlsBar(
+                      sourceMode: widget.settings.sourceMode,
+                      searchController: _searchCtrl,
+                      isSearchActive: _isSearchActive,
+                      loading: _loading,
+                      onSourceChanged: _switchSource,
+                      onSearchSubmitted: _runSearch,
+                      onSearchCleared: () {
+                        _searchCtrl.clear();
+                        _loadCategories();
+                      },
+                      onRefresh: _loadCategories,
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 14),
+                    Expanded(child: _buildBody(t, columns)),
+                  ],
+                ),
               ),
             ),
           ),
@@ -186,15 +166,37 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _roadmapTile(AppThemeTokens t, IconData icon, String label) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        children: [
-          Icon(icon, color: t.accentSecondary, size: 19),
-          const SizedBox(width: 10),
-          Expanded(child: Text(label, style: TextStyle(color: t.textSecondary, fontSize: 13))),
-        ],
+  Widget _buildBody(AppThemeTokens t, int columns) {
+    if (!widget.registry.hasAnyConfiguredActiveProvider) {
+      return HomeEmptyState(onOpenSources: () => _openSettings(initialTab: 0));
+    }
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_categories.isEmpty) {
+      return Center(
+        child: Text(
+          _isSearchActive
+              ? 'По этому запросу плейлисты не найдены.'
+              : 'Список категорий пуст. Проверьте токен в настройках или откройте журнал.',
+          style: TextStyle(color: t.textSecondary),
+          textAlign: TextAlign.center,
+        ),
+      );
+    }
+    return GridView.builder(
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: columns,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+        childAspectRatio: 1.32,
+      ),
+      itemCount: _categories.length,
+      itemBuilder: (_, idx) => CategoryCard(
+        playlist: _categories[idx],
+        onTap: () => PlaylistTracksSheet.show(
+          context,
+          playlist: _categories[idx],
+          registry: widget.registry,
+        ),
       ),
     );
   }

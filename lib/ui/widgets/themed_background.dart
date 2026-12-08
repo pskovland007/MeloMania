@@ -23,12 +23,14 @@ class ThemedBackground extends StatelessWidget {
             ),
           ),
         ),
-        if (t.type != AppThemeType.vinyl) ...[
+        if (t.themeType != AppThemeType.vinyl) ...[
           Positioned(
             top: -90,
             left: -70,
             child: _AmbientBlob(
-              color: t.blobPrimary.withValues(alpha: t.type == AppThemeType.glass ? 0.24 : 0.16),
+              color: t.blobPrimary.withValues(
+                alpha: t.themeType == AppThemeType.glass ? 0.24 : 0.16,
+              ),
               size: 290,
             ),
           ),
@@ -36,7 +38,9 @@ class ThemedBackground extends StatelessWidget {
             bottom: -100,
             right: -60,
             child: _AmbientBlob(
-              color: t.blobSecondary.withValues(alpha: t.type == AppThemeType.glass ? 0.22 : 0.15),
+              color: t.blobSecondary.withValues(
+                alpha: t.themeType == AppThemeType.glass ? 0.22 : 0.15,
+              ),
               size: 320,
             ),
           ),

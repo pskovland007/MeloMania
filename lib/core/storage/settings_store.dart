@@ -12,6 +12,8 @@ class SettingsStore extends ChangeNotifier {
   MusicSourceMode sourceMode = MusicSourceMode.yandex;
   String yandexToken = '';
   String qobuzToken = '';
+  String qobuzAppId = '';
+  String qobuzAppSecret = '';
   AudioQualityMode audioQuality = AudioQualityMode.fastMp3;
 
   AppThemeType themeType = AppThemeType.glass;
@@ -40,6 +42,8 @@ class SettingsStore extends ChangeNotifier {
     );
     yandexToken = _prefs?.getString('yandex_token') ?? '';
     qobuzToken = _prefs?.getString('qobuz_token') ?? '';
+    qobuzAppId = _prefs?.getString('qobuz_app_id') ?? '';
+    qobuzAppSecret = _prefs?.getString('qobuz_app_secret') ?? '';
     audioQuality = AudioQualityMode.values.firstWhere(
       (e) => e.name == _prefs?.getString('audio_quality'),
       orElse: () => AudioQualityMode.fastMp3,
@@ -80,6 +84,14 @@ class SettingsStore extends ChangeNotifier {
   Future<void> setQobuzToken(String value) async {
     qobuzToken = value.trim();
     await _prefs?.setString('qobuz_token', qobuzToken);
+    notifyListeners();
+  }
+
+  Future<void> setQobuzAppCredentials(String appId, String appSecret) async {
+    qobuzAppId = appId.trim();
+    qobuzAppSecret = appSecret.trim();
+    await _prefs?.setString('qobuz_app_id', qobuzAppId);
+    await _prefs?.setString('qobuz_app_secret', qobuzAppSecret);
     notifyListeners();
   }
 

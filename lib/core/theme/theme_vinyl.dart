@@ -3,7 +3,7 @@ import 'app_theme_tokens.dart';
 import 'app_theme_type.dart';
 
 const AppThemeTokens vinylThemeTokens = AppThemeTokens(
-  type: AppThemeType.vinyl,
+  themeType: AppThemeType.vinyl,
   bgPrimary: Color(0xFF141210),
   bgSecondary: Color(0xFF201C18),
   blobPrimary: Color(0xFFE5A93C),

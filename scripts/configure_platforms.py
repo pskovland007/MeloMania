@@ -136,7 +136,7 @@ def write_icon_config(platform: str) -> None:
             "  android: true\n"
             "  ios: false\n"
             '  image_path: "assets/icon/app_icon.png"\n'
-            '  adaptive_icon_background: "#0E131F"\n'
+            '  adaptive_icon_background: "#1F2632"\n'
             '  adaptive_icon_foreground: "assets/icon/app_icon.png"\n'
         )
     else:

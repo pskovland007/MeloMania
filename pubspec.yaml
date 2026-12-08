@@ -14,6 +14,7 @@ dependencies:
   shared_preferences: ^2.3.3
   path_provider: ^2.1.5
   http: ^1.2.2
+  crypto: ^3.0.6
   open_filex: ^4.5.0
   share_plus: ^10.1.2
 
@@ -33,7 +34,7 @@ flutter_launcher_icons:
   android: true
   ios: false
   image_path: "assets/icon/app_icon.png"
-  adaptive_icon_background: "#0E131F"
+  adaptive_icon_background: "#1F2632"
   adaptive_icon_foreground: "assets/icon/app_icon.png"
   windows:
     generate: true

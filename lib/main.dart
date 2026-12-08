@@ -17,6 +17,24 @@ Future<void> main() async {
       await settings.init();
       await AppLogger.instance.init(verbose: settings.verboseLogging);
 
+      ErrorWidget.builder = (details) {
+        return Material(
+          color: const Color(0xFF0E131F),
+          child: SafeArea(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'Ошибка интерфейса:\n${details.exceptionAsString()}',
+                  style: const TextStyle(color: Color(0xFFFB7185), fontSize: 13),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          ),
+        );
+      };
+
       FlutterError.onError = (details) {
         FlutterError.presentError(details);
         AppLogger.instance.error(
@@ -28,12 +46,20 @@ Future<void> main() async {
       };
 
       PlatformDispatcher.instance.onError = (error, stack) {
-        AppLogger.instance.error('PLATFORM', 'Необработанная ошибка платформы', error, stack);
+        AppLogger.instance.error(
+          'PLATFORM',
+          'Необработанная ошибка платформы',
+          error,
+          stack,
+        );
         return true;
       };
 
       final themeManager = ThemeManager(settings);
-      AppLogger.instance.info('APP', 'Запуск MeloMania (тема: ${themeManager.currentType.title})');
+      AppLogger.instance.info(
+        'APP',
+        'Запуск MeloMania (тема: ${themeManager.currentType.title})',
+      );
 
       runApp(MeloManiaApp(settings: settings, themeManager: themeManager));
     },

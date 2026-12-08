@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'app_theme_type.dart';
+import 'theme_glass.dart';
 
 @immutable
 class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   const AppThemeTokens({
-    required this.type,
+    required this.themeType,
     required this.bgPrimary,
     required this.bgSecondary,
     required this.blobPrimary,
@@ -26,7 +27,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     required this.useGlassBlur,
   });
 
-  final AppThemeType type;
+  final AppThemeType themeType;
   final Color bgPrimary;
   final Color bgSecondary;
   final Color blobPrimary;
@@ -62,12 +63,12 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       ];
 
   static AppThemeTokens of(BuildContext context) {
-    return Theme.of(context).extension<AppThemeTokens>()!;
+    return Theme.of(context).extension<AppThemeTokens>() ?? glassThemeTokens;
   }
 
   @override
   AppThemeTokens copyWith({
-    AppThemeType? type,
+    AppThemeType? themeType,
     Color? bgPrimary,
     Color? bgSecondary,
     Color? blobPrimary,
@@ -89,7 +90,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     bool? useGlassBlur,
   }) {
     return AppThemeTokens(
-      type: type ?? this.type,
+      themeType: themeType ?? this.themeType,
       bgPrimary: bgPrimary ?? this.bgPrimary,
       bgSecondary: bgSecondary ?? this.bgSecondary,
       blobPrimary: blobPrimary ?? this.blobPrimary,
@@ -116,7 +117,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   AppThemeTokens lerp(ThemeExtension<AppThemeTokens>? other, double t) {
     if (other is! AppThemeTokens) return this;
     return AppThemeTokens(
-      type: t < 0.5 ? type : other.type,
+      themeType: t < 0.5 ? themeType : other.themeType,
       bgPrimary: Color.lerp(bgPrimary, other.bgPrimary, t)!,
       bgSecondary: Color.lerp(bgSecondary, other.bgSecondary, t)!,
       blobPrimary: Color.lerp(blobPrimary, other.blobPrimary, t)!,

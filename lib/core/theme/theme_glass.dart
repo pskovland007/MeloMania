@@ -3,7 +3,7 @@ import 'app_theme_tokens.dart';
 import 'app_theme_type.dart';
 
 const AppThemeTokens glassThemeTokens = AppThemeTokens(
-  type: AppThemeType.glass,
+  themeType: AppThemeType.glass,
   bgPrimary: Color(0xFF0E131F),
   bgSecondary: Color(0xFF161E31),
   blobPrimary: Color(0xFFFF5A6E),

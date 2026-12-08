@@ -3,6 +3,7 @@ import '../../../core/config/app_config.dart';
 import '../../../core/storage/settings_store.dart';
 import '../../../core/theme/app_theme_tokens.dart';
 import '../../../core/theme/theme_manager.dart';
+import '../../../data/providers/provider_registry.dart';
 import '../../widgets/themed_background.dart';
 import 'tabs/gameplay_settings_tab.dart';
 import 'tabs/sources_settings_tab.dart';
@@ -28,20 +29,30 @@ class SettingsScreen extends StatefulWidget {
     super.key,
     required this.settings,
     required this.themeManager,
+    required this.registry,
+    this.initialTab = 0,
   });
 
   final SettingsStore settings;
   final ThemeManager themeManager;
+  final ProviderRegistry registry;
+  final int initialTab;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  int _selected = 0;
+  late int _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = widget.initialTab.clamp(0, _sections.length - 1);
+  }
 
   Widget _tab(int index) => switch (index) {
-        0 => SourcesSettingsTab(settings: widget.settings),
+        0 => SourcesSettingsTab(settings: widget.settings, registry: widget.registry),
         1 => ThemeSettingsTab(settings: widget.settings, themeManager: widget.themeManager),
         2 => GameplaySettingsTab(settings: widget.settings),
         _ => SystemSettingsTab(settings: widget.settings),

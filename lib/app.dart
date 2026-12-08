@@ -3,6 +3,7 @@ import 'core/config/app_config.dart';
 import 'core/storage/settings_store.dart';
 import 'core/theme/theme_manager.dart';
 import 'core/updater/github_release_api.dart';
+import 'data/providers/provider_registry.dart';
 import 'ui/screens/home_screen.dart';
 import 'ui/widgets/update_dialog.dart';
 
@@ -23,10 +24,12 @@ class MeloManiaApp extends StatefulWidget {
 class _MeloManiaAppState extends State<MeloManiaApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
   final _releaseApi = GitHubReleaseApi();
+  late final ProviderRegistry _registry;
 
   @override
   void initState() {
     super.initState();
+    _registry = ProviderRegistry(widget.settings);
     if (widget.settings.autoCheckUpdates) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _silentUpdateCheck());
     }
@@ -47,14 +50,18 @@ class _MeloManiaAppState extends State<MeloManiaApp> {
     return ListenableBuilder(
       listenable: widget.themeManager,
       builder: (context, _) {
+        final theme = widget.themeManager.themeData;
         return MaterialApp(
           navigatorKey: _navigatorKey,
           debugShowCheckedModeBanner: false,
           title: AppConfig.appName,
-          theme: widget.themeManager.themeData,
+          theme: theme,
+          darkTheme: theme,
+          themeMode: ThemeMode.dark,
           home: HomeScreen(
             settings: widget.settings,
             themeManager: widget.themeManager,
+            registry: _registry,
           ),
         );
       },
