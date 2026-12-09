@@ -1,7 +1,5 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme_tokens.dart';
-import '../../core/theme/app_theme_type.dart';
 
 class ThemedBackground extends StatelessWidget {
   const ThemedBackground({super.key, required this.child});
@@ -11,70 +9,47 @@ class ThemedBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [t.bgPrimary, t.bgSecondary],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-          ),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [t.bgPrimary, t.bgSecondary],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
         ),
-        if (t.themeType != AppThemeType.vinyl) ...[
-          Positioned(
-            top: -90,
-            left: -70,
-            child: _AmbientBlob(
-              color: t.blobPrimary.withValues(
-                alpha: t.themeType == AppThemeType.glass ? 0.24 : 0.16,
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: const Alignment(-0.85, -0.9),
+                  radius: 1.05,
+                  colors: [
+                    t.accentPrimary.withValues(alpha: 0.13),
+                    Colors.transparent,
+                  ],
+                ),
               ),
-              size: 290,
             ),
           ),
-          Positioned(
-            bottom: -100,
-            right: -60,
-            child: _AmbientBlob(
-              color: t.blobSecondary.withValues(
-                alpha: t.themeType == AppThemeType.glass ? 0.22 : 0.15,
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: const Alignment(0.9, 0.95),
+                  radius: 1.05,
+                  colors: [
+                    t.accentSecondary.withValues(alpha: 0.10),
+                    Colors.transparent,
+                  ],
+                ),
               ),
-              size: 320,
             ),
           ),
-        ] else
-          Positioned(
-            top: -120,
-            right: -100,
-            child: _AmbientBlob(
-              color: t.blobPrimary.withValues(alpha: 0.11),
-              size: 340,
-            ),
-          ),
-        child,
-      ],
-    );
-  }
-}
-
-class _AmbientBlob extends StatelessWidget {
-  const _AmbientBlob({required this.color, required this.size});
-
-  final Color color;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: ImageFiltered(
-        imageFilter: ImageFilter.blur(sigmaX: 70, sigmaY: 70),
-        child: Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
+          child,
+        ],
       ),
     );
   }
@@ -95,28 +70,33 @@ class ThemedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
-    final radius = BorderRadius.circular(t.cardRadius);
-    final box = Container(
+    final baseFill = Color.alphaBlend(t.surface, t.bgSecondary);
+
+    return Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: highlightBorder ? t.surfaceElevated : t.surface,
-        borderRadius: radius,
+        color: baseFill.withValues(alpha: 0.94),
+        borderRadius: BorderRadius.circular(t.cardRadius),
         border: Border.all(
-          color: highlightBorder ? t.accentPrimary : t.cardBorder,
-          width: highlightBorder ? 1.5 : 1.0,
+          color: highlightBorder
+              ? t.accentPrimary.withValues(alpha: 0.65)
+              : t.cardBorder,
+          width: 1.0,
         ),
-        boxShadow: highlightBorder ? t.accentShadow : null,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.24),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+          if (highlightBorder)
+            BoxShadow(
+              color: t.accentPrimary.withValues(alpha: 0.12),
+              blurRadius: 14,
+            ),
+        ],
       ),
       child: child,
-    );
-
-    if (!t.useGlassBlur) return box;
-    return ClipRRect(
-      borderRadius: radius,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-        child: box,
-      ),
     );
   }
 }

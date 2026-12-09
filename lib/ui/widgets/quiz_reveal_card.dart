@@ -150,13 +150,14 @@ class _QuizRevealCardState extends State<QuizRevealCard>
         child: widget.track.coverUrl != null
             ? Image.network(
                 widget.track.coverUrl!,
-                width: 96,
-                height: 96,
-                cacheWidth: 200,
+                width: 100,
+                height: 100,
+                cacheWidth: 320,
+                filterQuality: FilterQuality.high,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => _fallbackCover(t, 96),
+                errorBuilder: (_, __, ___) => _fallbackCover(t, 100),
               )
-            : _fallbackCover(t, 96),
+            : _fallbackCover(t, 100),
       );
 
   Widget _vinylArt(AppThemeTokens t) => AnimatedBuilder(
@@ -168,7 +169,7 @@ class _QuizRevealCardState extends State<QuizRevealCard>
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: const Color(0xFF151312),
-            border: Border.all(color: t.accentPrimary.withValues(alpha: 0.45), width: 2),
+            border: Border.all(color: t.accentPrimary.withValues(alpha: 0.45), width: 1.5),
             boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.45), blurRadius: 10)],
           ),
           alignment: Alignment.center,
@@ -189,7 +190,8 @@ class _QuizRevealCardState extends State<QuizRevealCard>
                         widget.track.coverUrl!,
                         width: 56,
                         height: 56,
-                        cacheWidth: 120,
+                        cacheWidth: 220,
+                        filterQuality: FilterQuality.high,
                         fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => _fallbackCover(t, 56),
                       )

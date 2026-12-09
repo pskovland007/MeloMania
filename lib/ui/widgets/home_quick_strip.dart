@@ -27,6 +27,7 @@ class HomeQuickStrip extends StatelessWidget {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
           _QuickPill(
             icon: Icons.casino_rounded,
@@ -35,7 +36,7 @@ class HomeQuickStrip extends StatelessWidget {
             tokens: t,
             onTap: onQuickRandom,
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 7),
           _QuickPill(
             icon: Icons.bolt_rounded,
             label: 'Блиц 3м',
@@ -43,7 +44,7 @@ class HomeQuickStrip extends StatelessWidget {
             tokens: t,
             onTap: onQuickBlitz,
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 7),
           _QuickPill(
             icon: Icons.calendar_month_rounded,
             label: 'Угадай год',
@@ -51,7 +52,7 @@ class HomeQuickStrip extends StatelessWidget {
             tokens: t,
             onTap: onQuickGuessYear,
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 7),
           _QuickPill(
             icon: Icons.favorite_rounded,
             label: 'Выживание',
@@ -59,7 +60,7 @@ class HomeQuickStrip extends StatelessWidget {
             tokens: t,
             onTap: onQuickSurvival,
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 7),
           _QuickPill(
             icon: Icons.autorenew_rounded,
             label: 'Рулетка',
@@ -68,7 +69,7 @@ class HomeQuickStrip extends StatelessWidget {
             onTap: onQuickRoulette,
           ),
           if (mistakesCount > 0 && onQuickMistakes != null) ...[
-            const SizedBox(width: 8),
+            const SizedBox(width: 7),
             _QuickPill(
               icon: Icons.psychology_rounded,
               label: 'Ошибки ($mistakesCount)',
@@ -83,7 +84,7 @@ class HomeQuickStrip extends StatelessWidget {
   }
 }
 
-class _QuickPill extends StatelessWidget {
+class _QuickPill extends StatefulWidget {
   const _QuickPill({
     required this.icon,
     required this.label,
@@ -99,31 +100,52 @@ class _QuickPill extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_QuickPill> createState() => _QuickPillState();
+}
+
+class _QuickPillState extends State<_QuickPill> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: color.withValues(alpha: 0.42)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 15, color: color),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                color: tokens.textPrimary,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
+    final t = widget.tokens;
+    final fill = Color.alphaBlend(
+      widget.color.withValues(alpha: _hovered ? 0.22 : 0.12),
+      t.bgSecondary,
+    );
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: widget.color.withValues(alpha: _hovered ? 0.72 : 0.38),
+              width: 1.0,
             ),
-          ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(widget.icon, size: 14, color: widget.color),
+              const SizedBox(width: 5),
+              Text(
+                widget.label,
+                style: TextStyle(
+                  color: t.textPrimary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

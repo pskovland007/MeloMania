@@ -80,7 +80,8 @@ class QobuzCatalog {
       final name = (raw['name'] as String? ?? '').trim();
       if (id == null || id.isEmpty || name.isEmpty) continue;
       final image = raw['image'] as Map<String, dynamic>?;
-      final cover = (image?['large'] as String?) ??
+      final cover = (image?['extralarge'] as String?) ??
+          (image?['large'] as String?) ??
           (image?['medium'] as String?) ??
           (image?['small'] as String?);
       final albums = (raw['albums_count'] as num?)?.toInt() ?? 0;
@@ -197,14 +198,28 @@ class QobuzCatalog {
     }
   }
 
+  String? _pickBestCover(Map<String, dynamic> raw) {
+    for (final key in const [
+      'image_rectangle',
+      'images',
+      'images300',
+      'images150',
+      'image_rectangle_mini',
+    ]) {
+      final v = raw[key];
+      if (v is List) {
+        for (final item in v) {
+          if (item is String && item.trim().isNotEmpty) return item.trim();
+        }
+      } else if (v is String && v.trim().isNotEmpty) {
+        return v.trim();
+      }
+    }
+    return null;
+  }
+
   PlaylistModel _parsePlaylist(Map<String, dynamic> raw, PlaylistKind kind) {
-    final images = raw['images300'] as List<dynamic>? ??
-        raw['images150'] as List<dynamic>? ??
-        raw['images'] as List<dynamic>? ??
-        const [];
-    final cover = (raw['image_rectangle_mini'] as List<dynamic>?)?.firstOrNull
-            as String? ??
-        images.whereType<String>().firstOrNull;
+    final cover = _pickBestCover(raw);
     final owner = (raw['owner'] as Map<String, dynamic>?)?['name'] as String?;
     final rawDesc = (raw['description'] as String? ?? '')
         .replaceAll(RegExp(r'<[^>]*>'), '')

@@ -2,9 +2,14 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_theme_tokens.dart';
 
 class PlaylistSkeletonGrid extends StatefulWidget {
-  const PlaylistSkeletonGrid({super.key, required this.columns});
+  const PlaylistSkeletonGrid({
+    super.key,
+    required this.columns,
+    this.aspectRatio = 1.04,
+  });
 
   final int columns;
+  final double aspectRatio;
 
   @override
   State<PlaylistSkeletonGrid> createState() => _PlaylistSkeletonGridState();
@@ -32,42 +37,36 @@ class _PlaylistSkeletonGridState extends State<PlaylistSkeletonGrid>
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
+    final darkFill = Color.alphaBlend(t.surface, t.bgSecondary);
+
     return AnimatedBuilder(
       animation: _pulse,
       builder: (_, __) {
-        final alpha = 0.06 + _pulse.value * 0.08;
+        final alpha = 0.05 + _pulse.value * 0.06;
         final blockColor = Colors.white.withValues(alpha: alpha);
 
         return GridView.builder(
           physics: const NeverScrollableScrollPhysics(),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: widget.columns,
-            crossAxisSpacing: 11,
-            mainAxisSpacing: 11,
-            childAspectRatio: 1.28,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+            childAspectRatio: widget.aspectRatio,
           ),
           itemCount: widget.columns * 3,
           itemBuilder: (_, __) => Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: t.surface.withValues(alpha: 0.72),
+              color: darkFill,
               borderRadius: BorderRadius.circular(t.cardRadius),
-              border: Border.all(color: t.cardBorder.withValues(alpha: 0.6)),
+              border: Border.all(color: t.cardBorder, width: 1.0),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: blockColor,
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                ),
                 const Spacer(),
                 Container(
-                  height: 12,
+                  height: 13,
                   width: double.infinity,
                   decoration: BoxDecoration(
                     color: blockColor,
@@ -77,7 +76,7 @@ class _PlaylistSkeletonGridState extends State<PlaylistSkeletonGrid>
                 const SizedBox(height: 6),
                 Container(
                   height: 10,
-                  width: 84,
+                  width: 96,
                   decoration: BoxDecoration(
                     color: blockColor,
                     borderRadius: BorderRadius.circular(5),

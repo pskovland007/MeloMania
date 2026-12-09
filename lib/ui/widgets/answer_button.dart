@@ -33,6 +33,7 @@ class AnswerButton extends StatefulWidget {
 class _AnswerButtonState extends State<AnswerButton>
     with SingleTickerProviderStateMixin {
   late final AnimationController _fxCtrl;
+  bool _hovered = false;
 
   @override
   void initState() {
@@ -64,19 +65,25 @@ class _AnswerButtonState extends State<AnswerButton>
     final t = AppThemeTokens.of(context);
     final letter = String.fromCharCode(65 + widget.index);
     final artistOnly = widget.answerStyle == AnswerStyle.artistOnly;
+    final darkBase = Color.alphaBlend(t.surface, t.bgSecondary);
 
     final bgColor = switch (widget.state) {
-      AnswerVisualState.correct => t.success.withValues(alpha: 0.22),
-      AnswerVisualState.wrong => t.danger.withValues(alpha: 0.22),
-      AnswerVisualState.dimmed => t.surface.withValues(alpha: 0.45),
-      AnswerVisualState.idle => t.surface,
+      AnswerVisualState.correct =>
+        Color.alphaBlend(t.success.withValues(alpha: 0.22), t.bgSecondary),
+      AnswerVisualState.wrong =>
+        Color.alphaBlend(t.danger.withValues(alpha: 0.22), t.bgSecondary),
+      AnswerVisualState.dimmed => darkBase.withValues(alpha: 0.55),
+      AnswerVisualState.idle => _hovered
+          ? Color.alphaBlend(Colors.white.withValues(alpha: 0.06), darkBase)
+          : darkBase,
     };
 
     final borderColor = switch (widget.state) {
       AnswerVisualState.correct => t.success,
       AnswerVisualState.wrong => t.danger,
-      AnswerVisualState.dimmed => t.cardBorder.withValues(alpha: 0.35),
-      AnswerVisualState.idle => t.cardBorder,
+      AnswerVisualState.dimmed => t.cardBorder.withValues(alpha: 0.4),
+      AnswerVisualState.idle =>
+        _hovered ? t.accentPrimary.withValues(alpha: 0.65) : t.cardBorder,
     };
 
     final trailingIcon = switch (widget.state) {
@@ -85,67 +92,75 @@ class _AnswerButtonState extends State<AnswerButton>
       _ => null,
     };
 
-    final card = InkWell(
-      onTap: widget.onTap,
-      borderRadius: BorderRadius.circular(t.buttonRadius),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: EdgeInsets.symmetric(horizontal: 10, vertical: widget.largeFont ? 11 : 8),
-        decoration: BoxDecoration(
-          color: bgColor,
+    final card = MouseRegion(
+      cursor: widget.onTap != null ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: widget.onTap,
           borderRadius: BorderRadius.circular(t.buttonRadius),
-          border: Border.all(
-            color: borderColor,
-            width: widget.state == AnswerVisualState.idle ? 1.0 : 1.7,
-          ),
-        ),
-        child: Row(
-          children: [
-            _LeadingArtwork(
-              letter: letter,
-              coverUrl: widget.showCover && !artistOnly ? widget.track.coverUrl : null,
-              borderColor: borderColor,
-              dimmed: widget.state == AnswerVisualState.dimmed,
-              tokens: t,
-            ),
-            const SizedBox(width: 11),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    artistOnly ? widget.track.artist : widget.track.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: widget.state == AnswerVisualState.dimmed
-                          ? t.textSecondary
-                          : t.textPrimary,
-                      fontSize: widget.largeFont ? 16 : 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (!artistOnly) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      widget.track.artist,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: t.textSecondary,
-                        fontSize: widget.largeFont ? 13.5 : 12,
-                      ),
-                    ),
-                  ],
-                ],
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: EdgeInsets.symmetric(horizontal: 10, vertical: widget.largeFont ? 11 : 8),
+            decoration: BoxDecoration(
+              color: bgColor,
+              borderRadius: BorderRadius.circular(t.buttonRadius),
+              border: Border.all(
+                color: borderColor,
+                width: widget.state == AnswerVisualState.idle ? 1.0 : 1.5,
               ),
             ),
-            if (trailingIcon != null) ...[
-              const SizedBox(width: 8),
-              trailingIcon,
-            ],
-          ],
+            child: Row(
+              children: [
+                _LeadingArtwork(
+                  letter: letter,
+                  coverUrl: widget.showCover && !artistOnly ? widget.track.coverUrl : null,
+                  borderColor: borderColor,
+                  dimmed: widget.state == AnswerVisualState.dimmed,
+                  tokens: t,
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        artistOnly ? widget.track.artist : widget.track.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: widget.state == AnswerVisualState.dimmed
+                              ? t.textSecondary
+                              : t.textPrimary,
+                          fontSize: widget.largeFont ? 16 : 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (!artistOnly) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          widget.track.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: t.textSecondary,
+                            fontSize: widget.largeFont ? 13.5 : 12,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (trailingIcon != null) ...[
+                  const SizedBox(width: 8),
+                  trailingIcon,
+                ],
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -217,7 +232,8 @@ class _LeadingArtwork extends StatelessWidget {
               opacity: dimmed ? 0.45 : 1.0,
               child: Image.network(
                 coverUrl!,
-                cacheWidth: 96,
+                cacheWidth: 160,
+                filterQuality: FilterQuality.high,
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => Container(
                   decoration: BoxDecoration(gradient: tokens.accentGradient),
@@ -234,7 +250,7 @@ class _LeadingArtwork extends StatelessWidget {
               height: 18,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.72),
+                color: Colors.black.withValues(alpha: 0.74),
                 borderRadius: BorderRadius.circular(5),
               ),
               child: Text(

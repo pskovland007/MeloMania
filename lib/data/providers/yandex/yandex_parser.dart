@@ -92,7 +92,7 @@ class YandexParser {
 
   static String? normalizeCover(String? raw) {
     if (raw == null || raw.trim().isEmpty) return null;
-    var url = raw.trim().replaceAll('%%', '400x400');
+    var url = raw.trim().replaceAll('%%', '600x600');
     if (!url.startsWith('http://') && !url.startsWith('https://')) {
       url = 'https://$url';
     }

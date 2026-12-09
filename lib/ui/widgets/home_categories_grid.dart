@@ -38,10 +38,15 @@ class HomeCategoriesGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
+    final ratio = columns >= 3 ? 1.04 : 1.08;
+    final gap = columns >= 3 ? 12.0 : 10.0;
+
     if (!hasSources) {
       return HomeEmptyState(onOpenSources: onOpenSources);
     }
-    if (loading) return PlaylistSkeletonGrid(columns: columns);
+    if (loading) {
+      return PlaylistSkeletonGrid(columns: columns, aspectRatio: ratio);
+    }
     if (categories.isEmpty) {
       return Center(
         child: Text(
@@ -57,9 +62,9 @@ class HomeCategoriesGrid extends StatelessWidget {
     return GridView.builder(
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: columns,
-        crossAxisSpacing: 11,
-        mainAxisSpacing: 11,
-        childAspectRatio: 1.28,
+        crossAxisSpacing: gap,
+        mainAxisSpacing: gap,
+        childAspectRatio: ratio,
       ),
       itemCount: categories.length,
       itemBuilder: (_, idx) {

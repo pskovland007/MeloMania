@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_theme_tokens.dart';
 import '../../data/models/playlist_model.dart';
 import '../../data/models/track_model.dart';
+import 'preset_cover_backdrop.dart';
 
-class CategoryCard extends StatelessWidget {
+class CategoryCard extends StatefulWidget {
   const CategoryCard({
     super.key,
     required this.playlist,
@@ -21,146 +22,222 @@ class CategoryCard extends StatelessWidget {
   final VoidCallback? onToggleFavorite;
   final VoidCallback? onPreviewTracks;
 
-  IconData _fallbackIcon() => switch (playlist.kind) {
-        PlaylistKind.chart => Icons.trending_up_rounded,
-        PlaylistKind.wave => Icons.waves_rounded,
-        PlaylistKind.editorial => Icons.auto_awesome_rounded,
-        PlaylistKind.user => Icons.favorite_rounded,
-        PlaylistKind.artist => Icons.person_rounded,
-        PlaylistKind.search => Icons.album_rounded,
-        PlaylistKind.preset => Icons.music_note_rounded,
-      };
+  @override
+  State<CategoryCard> createState() => _CategoryCardState();
+}
+
+class _CategoryCardState extends State<CategoryCard> {
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
+    final playlist = widget.playlist;
     final isYandex = playlist.source == MusicSource.yandex;
     final brandPrimary = isYandex ? const Color(0xFFFFB800) : const Color(0xFF38BDF8);
     final brandSecondary = isYandex ? const Color(0xFFFF6B35) : const Color(0xFF2563EB);
     final radius = BorderRadius.circular(t.cardRadius);
+    final hasCover = playlist.coverUrl != null && playlist.coverUrl!.isNotEmpty;
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: radius,
+    final borderColor = widget.selected
+        ? brandPrimary
+        : (_hovered
+            ? Colors.white.withValues(alpha: 0.34)
+            : Colors.white.withValues(alpha: 0.13));
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
         decoration: BoxDecoration(
           borderRadius: radius,
-          gradient: LinearGradient(
-            colors: [
-              brandPrimary.withValues(alpha: selected ? 0.22 : 0.11),
-              t.surface,
-            ],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
           border: Border.all(
-            color: selected ? brandPrimary : brandPrimary.withValues(alpha: 0.34),
-            width: selected ? 1.8 : 1.0,
+            color: borderColor,
+            width: widget.selected ? 1.6 : 1.0,
           ),
-          boxShadow: selected
-              ? [
-                  BoxShadow(
-                    color: brandPrimary.withValues(alpha: 0.26),
-                    blurRadius: 18,
-                  ),
-                ]
-              : null,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: _hovered ? 0.38 : 0.24),
+              blurRadius: _hovered ? 18 : 10,
+              offset: Offset(0, _hovered ? 6 : 3),
+            ),
+            if (widget.selected)
+              BoxShadow(
+                color: brandPrimary.withValues(alpha: 0.24),
+                blurRadius: 16,
+              ),
+          ],
         ),
         child: ClipRRect(
-          borderRadius: radius,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                height: 3,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(colors: [brandPrimary, brandSecondary]),
-                ),
-              ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(11, 10, 8, 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _CoverThumb(
-                            url: playlist.coverUrl,
-                            icon: _fallbackIcon(),
-                            c1: brandPrimary,
-                            c2: brandSecondary,
-                            circular: playlist.isArtist,
-                          ),
-                          const Spacer(),
-                          if (playlist.trackCount > 0)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 3, right: 2),
-                              child: Text(
-                                '${playlist.trackCount}',
-                                style: TextStyle(
-                                  color: brandPrimary.withValues(alpha: 0.9),
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
+          borderRadius: BorderRadius.circular(t.cardRadius - 1),
+          child: Material(
+            color: t.bgSecondary,
+            child: InkWell(
+              onTap: widget.onTap,
+              splashColor: brandPrimary.withValues(alpha: 0.18),
+              highlightColor: Colors.transparent,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Полноразмерный фон-обложка с плавным зумом при наведении
+                  AnimatedScale(
+                    scale: _hovered ? 1.05 : 1.0,
+                    duration: const Duration(milliseconds: 240),
+                    curve: Curves.easeOutCubic,
+                    child: hasCover
+                        ? Image.network(
+                            playlist.coverUrl!,
+                            fit: BoxFit.cover,
+                            cacheWidth: 520,
+                            filterQuality: FilterQuality.high,
+                            errorBuilder: (_, __, ___) =>
+                                PresetCoverBackdrop(playlist: playlist),
+                          )
+                        : PresetCoverBackdrop(playlist: playlist),
+                  ),
+
+                  // Верхний и нижний градиенты для идеальной читаемости текста и кнопок
+                  const IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          stops: [0.0, 0.32, 0.62, 1.0],
+                          colors: [
+                            Color(0x66000000),
+                            Color(0x14000000),
+                            Color(0x8A080C14),
+                            Color(0xE8080C14),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Тонкий верхний цветовой маркер источника (Яндекс / Qobuz)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: Container(
+                      height: widget.selected ? 3.0 : 2.0,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [brandPrimary, brandSecondary],
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Контент поверх обложки
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 10, 8, 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            if (playlist.trackCount > 0 || playlist.isArtist)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.56),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: brandPrimary.withValues(alpha: 0.45),
+                                    width: 1.0,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (playlist.isArtist) ...[
+                                      Icon(
+                                        Icons.person_rounded,
+                                        size: 12,
+                                        color: brandPrimary,
+                                      ),
+                                      if (playlist.trackCount > 0)
+                                        const SizedBox(width: 3),
+                                    ],
+                                    if (playlist.trackCount > 0)
+                                      Text(
+                                        '${playlist.trackCount}',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ),
-                            ),
-                          if (onToggleFavorite != null)
-                            IconButton(
-                              tooltip: isFavorite ? 'Убрать из избранного' : 'В избранное',
-                              visualDensity: VisualDensity.compact,
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                              onPressed: onToggleFavorite,
-                              icon: Icon(
-                                isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
-                                size: 18,
-                                color: isFavorite ? const Color(0xFFFFB800) : t.textSecondary,
+                            const Spacer(),
+                            if (widget.onToggleFavorite != null)
+                              _CardGlassAction(
+                                tooltip: widget.isFavorite
+                                    ? 'Убрать из избранного'
+                                    : 'В избранное',
+                                icon: widget.isFavorite
+                                    ? Icons.star_rounded
+                                    : Icons.star_outline_rounded,
+                                color: widget.isFavorite
+                                    ? const Color(0xFFFFB800)
+                                    : Colors.white.withValues(alpha: 0.9),
+                                onTap: widget.onToggleFavorite!,
                               ),
-                            ),
-                          if (onPreviewTracks != null)
-                            IconButton(
-                              tooltip: 'Треки',
-                              visualDensity: VisualDensity.compact,
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(minWidth: 24, minHeight: 26),
-                              onPressed: onPreviewTracks,
-                              icon: Icon(
-                                Icons.queue_music_rounded,
-                                size: 17,
-                                color: t.textSecondary,
+                            if (widget.onPreviewTracks != null) ...[
+                              const SizedBox(width: 5),
+                              _CardGlassAction(
+                                tooltip: 'Показать треки',
+                                icon: Icons.queue_music_rounded,
+                                color: Colors.white.withValues(alpha: 0.9),
+                                onTap: widget.onPreviewTracks!,
                               ),
-                            ),
-                        ],
-                      ),
-                      const Spacer(),
-                      Text(
-                        playlist.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: t.textPrimary,
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                          height: 1.18,
+                            ],
+                          ],
                         ),
-                      ),
-                      if (playlist.subtitle.isNotEmpty) ...[
-                        const SizedBox(height: 2),
+                        const Spacer(),
                         Text(
-                          playlist.subtitle,
-                          maxLines: 1,
+                          playlist.title,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: t.textSecondary, fontSize: 11),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            height: 1.18,
+                            shadows: [
+                              Shadow(color: Color(0xB3000000), blurRadius: 6),
+                            ],
+                          ),
                         ),
+                        if (playlist.subtitle.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            playlist.subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.76),
+                              fontSize: 11.2,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -168,47 +245,37 @@ class CategoryCard extends StatelessWidget {
   }
 }
 
-class _CoverThumb extends StatelessWidget {
-  const _CoverThumb({
-    required this.url,
+class _CardGlassAction extends StatelessWidget {
+  const _CardGlassAction({
+    required this.tooltip,
     required this.icon,
-    required this.c1,
-    required this.c2,
-    required this.circular,
+    required this.color,
+    required this.onTap,
   });
 
-  final String? url;
+  final String tooltip;
   final IconData icon;
-  final Color c1;
-  final Color c2;
-  final bool circular;
+  final Color color;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(circular ? 21 : 11);
-    final fallback = Container(
-      width: 42,
-      height: 42,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [c1, c2],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.black.withValues(alpha: 0.54),
+        shape: CircleBorder(
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.16), width: 1.0),
         ),
-        borderRadius: radius,
-      ),
-      child: Icon(icon, color: Colors.white, size: 21),
-    );
-    if (url == null || url!.isEmpty) return fallback;
-    return ClipRRect(
-      borderRadius: radius,
-      child: Image.network(
-        url!,
-        width: 42,
-        height: 42,
-        cacheWidth: 96,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => fallback,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(
+            width: 28,
+            height: 28,
+            child: Icon(icon, size: 15.5, color: color),
+          ),
+        ),
       ),
     );
   }

@@ -189,10 +189,63 @@ class _HomeScreenState extends State<HomeScreen> {
     ));
   }
 
+  Widget _buildQuickStrip(PlaylistModel? activeSelected) => HomeQuickStrip(
+        mistakesCount: MistakesStore.instance.count,
+        onQuickMistakes: _launchMistakes,
+        onQuickRandom: () => _launchSolo(MatchConfig(
+          format: GameFormat.classic,
+          clipMode: _selectedMode,
+          endCondition: MatchEndCondition.byTracks,
+          trackLimit: widget.settings.tracksPerRound,
+          timeLimitSeconds: 180,
+          answerStyle: AnswerStyle.fourOptions,
+          isRandomTheme: true,
+        )),
+        onQuickBlitz: () => _launchSolo(MatchConfig(
+          playlist: activeSelected,
+          format: GameFormat.blitz,
+          clipMode: _selectedMode,
+          endCondition: MatchEndCondition.byTime,
+          trackLimit: 0,
+          timeLimitSeconds: 180,
+          answerStyle: AnswerStyle.fourOptions,
+          isRandomTheme: activeSelected == null,
+        )),
+        onQuickGuessYear: () => _launchSolo(MatchConfig(
+          playlist: activeSelected,
+          format: GameFormat.guessYear,
+          clipMode: QuizMode.intro5s,
+          endCondition: MatchEndCondition.byTracks,
+          trackLimit: widget.settings.tracksPerRound,
+          timeLimitSeconds: 180,
+          answerStyle: AnswerStyle.fourOptions,
+          isRandomTheme: activeSelected == null,
+        )),
+        onQuickSurvival: () => _launchSolo(MatchConfig(
+          playlist: activeSelected,
+          format: GameFormat.survival,
+          clipMode: QuizMode.intro5s,
+          endCondition: MatchEndCondition.byTracks,
+          trackLimit: 0,
+          timeLimitSeconds: 180,
+          answerStyle: AnswerStyle.fourOptions,
+          isRandomTheme: activeSelected == null,
+        )),
+        onQuickRoulette: () => _launchSolo(MatchConfig(
+          format: GameFormat.roulette,
+          clipMode: _selectedMode,
+          endCondition: MatchEndCondition.byTracks,
+          trackLimit: widget.settings.tracksPerRound,
+          timeLimitSeconds: 180,
+          answerStyle: AnswerStyle.fourOptions,
+        )),
+      );
+
   @override
   Widget build(BuildContext context) {
     final w = MediaQuery.sizeOf(context).width;
-    final columns = w >= 920 ? 4 : (w >= 600 ? 3 : 2);
+    final isWideDesktop = w >= 860;
+    final columns = w >= 1140 ? 5 : (w >= 860 ? 4 : (w >= 580 ? 3 : 2));
     final hasSources = widget.registry.hasAnyConfiguredActiveProvider;
 
     return Scaffold(
@@ -200,9 +253,14 @@ class _HomeScreenState extends State<HomeScreen> {
         child: SafeArea(
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1080),
+              constraints: const BoxConstraints(maxWidth: 1240),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                padding: EdgeInsets.fromLTRB(
+                  isWideDesktop ? 20 : 14,
+                  12,
+                  isWideDesktop ? 20 : 14,
+                  12,
+                ),
                 child: ListenableBuilder(
                   listenable: Listenable.merge([
                     FavoritesStore.instance,
@@ -216,6 +274,14 @@ class _HomeScreenState extends State<HomeScreen> {
                         ? _selectedPlaylist
                         : (visible.isNotEmpty ? visible.first : _selectedPlaylist);
 
+                    final filterBar = HomeFilterBar(
+                      selected: _filter,
+                      favoritesCount: FavoritesStore.instance.count,
+                      hasArtists: _categories.any((p) => p.isArtist),
+                      onChanged: (f) => setState(() => _filter = f),
+                    );
+                    final quickStrip = _buildQuickStrip(activeSelected);
+
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -223,6 +289,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           searchController: _searchCtrl,
                           isSearchActive: _isSearchActive,
                           loading: _loading,
+                          showInlineMode: isWideDesktop && hasSources,
+                          selectedMode: _selectedMode,
+                          onModeChanged: (m) => setState(() => _selectedMode = m),
                           onSearchSubmitted: _runSearch,
                           onSearchCleared: () {
                             _searchCtrl.clear();
@@ -237,71 +306,31 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         if (hasSources) ...[
                           const SizedBox(height: 10),
-                          HomeQuickStrip(
-                            mistakesCount: MistakesStore.instance.count,
-                            onQuickMistakes: _launchMistakes,
-                            onQuickRandom: () => _launchSolo(MatchConfig(
-                              format: GameFormat.classic,
-                              clipMode: _selectedMode,
-                              endCondition: MatchEndCondition.byTracks,
-                              trackLimit: widget.settings.tracksPerRound,
-                              timeLimitSeconds: 180,
-                              answerStyle: AnswerStyle.fourOptions,
-                              isRandomTheme: true,
-                            )),
-                            onQuickBlitz: () => _launchSolo(MatchConfig(
-                              playlist: activeSelected,
-                              format: GameFormat.blitz,
-                              clipMode: _selectedMode,
-                              endCondition: MatchEndCondition.byTime,
-                              trackLimit: 0,
-                              timeLimitSeconds: 180,
-                              answerStyle: AnswerStyle.fourOptions,
-                              isRandomTheme: activeSelected == null,
-                            )),
-                            onQuickGuessYear: () => _launchSolo(MatchConfig(
-                              playlist: activeSelected,
-                              format: GameFormat.guessYear,
-                              clipMode: QuizMode.intro5s,
-                              endCondition: MatchEndCondition.byTracks,
-                              trackLimit: widget.settings.tracksPerRound,
-                              timeLimitSeconds: 180,
-                              answerStyle: AnswerStyle.fourOptions,
-                              isRandomTheme: activeSelected == null,
-                            )),
-                            onQuickSurvival: () => _launchSolo(MatchConfig(
-                              playlist: activeSelected,
-                              format: GameFormat.survival,
-                              clipMode: QuizMode.intro5s,
-                              endCondition: MatchEndCondition.byTracks,
-                              trackLimit: 0,
-                              timeLimitSeconds: 180,
-                              answerStyle: AnswerStyle.fourOptions,
-                              isRandomTheme: activeSelected == null,
-                            )),
-                            onQuickRoulette: () => _launchSolo(MatchConfig(
-                              format: GameFormat.roulette,
-                              clipMode: _selectedMode,
-                              endCondition: MatchEndCondition.byTracks,
-                              trackLimit: widget.settings.tracksPerRound,
-                              timeLimitSeconds: 180,
-                              answerStyle: AnswerStyle.fourOptions,
-                            )),
-                          ),
-                          const SizedBox(height: 8),
-                          ModeSelector(
-                            selected: _selectedMode,
-                            onChanged: (m) => setState(() => _selectedMode = m),
-                          ),
-                          const SizedBox(height: 8),
-                          HomeFilterBar(
-                            selected: _filter,
-                            favoritesCount: FavoritesStore.instance.count,
-                            hasArtists: _categories.any((p) => p.isArtist),
-                            onChanged: (f) => setState(() => _filter = f),
-                          ),
+                          if (isWideDesktop)
+                            Row(
+                              children: [
+                                filterBar,
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Align(
+                                    alignment: Alignment.centerRight,
+                                    child: quickStrip,
+                                  ),
+                                ),
+                              ],
+                            )
+                          else ...[
+                            quickStrip,
+                            const SizedBox(height: 8),
+                            ModeSelector(
+                              selected: _selectedMode,
+                              onChanged: (m) => setState(() => _selectedMode = m),
+                            ),
+                            const SizedBox(height: 8),
+                            filterBar,
+                          ],
                         ],
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 10),
                         Expanded(
                           child: HomeCategoriesGrid(
                             hasSources: hasSources,

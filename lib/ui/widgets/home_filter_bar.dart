@@ -35,6 +35,7 @@ class HomeFilterBar extends StatelessWidget {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
           for (final filter in HomeCatalogFilter.values)
             if (filter != HomeCatalogFilter.artists || hasArtists) ...[
@@ -46,7 +47,7 @@ class HomeFilterBar extends StatelessWidget {
                 tokens: t,
                 onTap: () => onChanged(filter),
               ),
-              const SizedBox(width: 7),
+              const SizedBox(width: 6),
             ],
         ],
       ),
@@ -54,7 +55,7 @@ class HomeFilterBar extends StatelessWidget {
   }
 }
 
-class _FilterChipItem extends StatelessWidget {
+class _FilterChipItem extends StatefulWidget {
   const _FilterChipItem({
     required this.label,
     required this.selected,
@@ -68,28 +69,51 @@ class _FilterChipItem extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_FilterChipItem> createState() => _FilterChipItemState();
+}
+
+class _FilterChipItemState extends State<_FilterChipItem> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-        decoration: BoxDecoration(
-          color: selected
-              ? tokens.accentPrimary.withValues(alpha: 0.2)
-              : tokens.surface.withValues(alpha: 0.7),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: selected ? tokens.accentPrimary : tokens.cardBorder,
+    final t = widget.tokens;
+    final darkFill = Color.alphaBlend(t.surface, t.bgSecondary);
+    final activeFill = Color.alphaBlend(
+      t.accentPrimary.withValues(alpha: 0.20),
+      t.bgSecondary,
+    );
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+          decoration: BoxDecoration(
+            color: widget.selected
+                ? activeFill
+                : (_hovered
+                    ? Color.alphaBlend(Colors.white.withValues(alpha: 0.06), darkFill)
+                    : darkFill),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: widget.selected
+                  ? t.accentPrimary.withValues(alpha: 0.85)
+                  : (_hovered ? Colors.white.withValues(alpha: 0.26) : t.cardBorder),
+              width: 1.0,
+            ),
           ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: selected ? tokens.accentPrimary : tokens.textSecondary,
-            fontSize: 11.5,
-            fontWeight: FontWeight.w700,
+          child: Text(
+            widget.label,
+            style: TextStyle(
+              color: widget.selected ? t.accentPrimary : t.textPrimary.withValues(alpha: 0.84),
+              fontSize: 12,
+              fontWeight: widget.selected ? FontWeight.w800 : FontWeight.w600,
+            ),
           ),
         ),
       ),

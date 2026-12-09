@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
@@ -88,84 +90,152 @@ class UpdateInstaller {
     }
   }
 
+  String _encodeUtf16LeBase64(String command) {
+    final units = command.codeUnits;
+    final bytes = Uint8List(units.length * 2);
+    for (var i = 0; i < units.length; i++) {
+      bytes[i * 2] = units[i] & 0xFF;
+      bytes[i * 2 + 1] = (units[i] >> 8) & 0xFF;
+    }
+    return base64Encode(bytes);
+  }
+
   Future<void> _installWindowsZip(String zipPath, String tempRoot) async {
     final appDir = File(Platform.resolvedExecutable).parent.path;
-    final extractDir = '$tempRoot${Platform.pathSeparator}melomania_update_extract';
-    final psPath = '$tempRoot${Platform.pathSeparator}melomania_updater.ps1';
-    final vbsPath = '$tempRoot${Platform.pathSeparator}melomania_updater.vbs';
-    final logPath = '$tempRoot${Platform.pathSeparator}melomania_updater.log';
-    final currentPid = pid;
+    final sep = Platform.pathSeparator;
+    final extractDir = '$tempRoot${sep}melomania_update_extract';
+    final cfgPath = '$tempRoot${sep}melomania_update_cfg.txt';
+    final psPath = '$tempRoot${sep}melomania_updater.ps1';
+    final vbsPath = '$tempRoot${sep}melomania_updater.vbs';
+    final logPath = '$tempRoot${sep}melomania_updater.log';
+
+    // Line-based UTF-8 config works identically on PowerShell 2.0 (Win7) through 7.x (Win11)
+    final cfgLines = <String>[
+      '$pid',
+      zipPath,
+      extractDir,
+      appDir,
+      AppConfig.windowsExeName,
+      logPath,
+      vbsPath,
+      psPath,
+      cfgPath,
+    ];
+
+    // Pure 7-bit ASCII PowerShell script — immune to Windows-1251/UTF-8 BOM issues
+    const psScript = r'''
+param([string]$CfgPath)
+$ErrorActionPreference = 'Continue'
+
+$lines = [System.IO.File]::ReadAllLines($CfgPath, [System.Text.Encoding]::UTF8)
+$targetPid = [int]$lines[0]
+$zipPath = $lines[1]
+$extractDir = $lines[2]
+$appDir = $lines[3]
+$exeName = $lines[4]
+$logFile = $lines[5]
+$vbsPath = $lines[6]
+$psPath = $lines[7]
+$cfgSelf = $lines[8]
+
+function Write-Log([string]$msg) {
+  try {
+    $ts = Get-Date -Format 'HH:mm:ss'
+    [System.IO.File]::AppendAllText($logFile, "[$ts] $msg`r`n", [System.Text.Encoding]::UTF8)
+  } catch {}
+}
+
+try {
+  if ([System.IO.File]::Exists($logFile)) { [System.IO.File]::Delete($logFile) }
+} catch {}
+
+Write-Log "Update start PID=$targetPid AppDir=$appDir"
+
+try {
+  try {
+    $proc = Get-Process -Id $targetPid -ErrorAction SilentlyContinue
+    if ($proc) {
+      if (-not $proc.WaitForExit(5000)) {
+        Write-Log "Process alive after 5s, forcing stop"
+        Stop-Process -Id $targetPid -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 700
+      }
+    }
+  } catch {
+    Write-Log "Wait note: $_"
+  }
+
+  Start-Sleep -Milliseconds 400
+
+  if (Test-Path -LiteralPath $extractDir) {
+    Remove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
+
+  Write-Log "Extracting $zipPath"
+  try {
+    Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force -ErrorAction Stop
+  } catch {
+    Write-Log "Fallback to .NET ZipFile"
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $extractDir)
+  }
+
+  $srcRoot = $extractDir
+  $items = Get-ChildItem -LiteralPath $extractDir -Force
+  if ($items.Count -eq 1 -and $items[0].PSIsContainer) {
+    $srcRoot = $items[0].FullName
+  }
+
+  $srcClean = $srcRoot.TrimEnd('\')
+  $dstClean = $appDir.TrimEnd('\')
+  Write-Log "Copying $srcClean -> $dstClean"
+  & robocopy $srcClean $dstClean /E /IS /IT /R:5 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+  $rc = $LASTEXITCODE
+  Write-Log "Robocopy exit code: $rc"
+  if ($rc -ge 8) {
+    Write-Log "Robocopy failed, trying Copy-Item fallback"
+    Copy-Item -Path (Join-Path $srcClean '*') -Destination $dstClean -Recurse -Force -ErrorAction SilentlyContinue
+  }
+
+  Remove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+  Write-Log "Update copy finished"
+} catch {
+  Write-Log "Update error: $_"
+} finally {
+  $exePath = Join-Path $appDir $exeName
+  Write-Log "Relaunching $exePath"
+  try {
+    if (Test-Path -LiteralPath $exePath) {
+      Start-Process -FilePath $exePath -WorkingDirectory $appDir
+    }
+  } catch {
+    Write-Log "Relaunch error: $_"
+  }
+  Start-Sleep -Milliseconds 500
+  Remove-Item -LiteralPath $vbsPath -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $cfgSelf -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $psPath -Force -ErrorAction SilentlyContinue
+}
+''';
 
     String escPs(String s) => s.replaceAll("'", "''");
-    String escVbs(String s) => s.replaceAll('"', '""');
+    final psInvoke = "& '${escPs(psPath)}' -CfgPath '${escPs(cfgPath)}'";
+    final encodedCmd = _encodeUtf16LeBase64(psInvoke);
 
-    final psLines = <String>[
-      r"$ErrorActionPreference = 'Continue'",
-      '\$targetPid = $currentPid',
-      "\$zipPath = '${escPs(zipPath)}'",
-      "\$extractDir = '${escPs(extractDir)}'",
-      "\$appDir = '${escPs(appDir)}'",
-      "\$exeName = '${escPs(AppConfig.windowsExeName)}'",
-      "\$logFile = '${escPs(logPath)}'",
-      r'function Log($msg) {',
-      r"  $line = '[{0}] {1}' -f (Get-Date -Format 'HH:mm:ss'), $msg",
-      r'  Add-Content -Path $logFile -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue',
-      r'}',
-      r'Remove-Item -LiteralPath $logFile -Force -ErrorAction SilentlyContinue',
-      r'Log "Start update PID=$targetPid AppDir=$appDir"',
-      r'try {',
-      r'  $proc = Get-Process -Id $targetPid -ErrorAction SilentlyContinue',
-      r'  if ($proc) {',
-      r'    if (-not $proc.WaitForExit(4000)) {',
-      r'      Log "Process still running after 4s, forcing stop"',
-      r'      Stop-Process -Id $targetPid -Force -ErrorAction SilentlyContinue',
-      r'      Start-Sleep -Milliseconds 600',
-      r'    }',
-      r'  }',
-      r'} catch {',
-      r'  Log "WaitForExit note: $_"',
-      r'}',
-      r'if (Test-Path -LiteralPath $extractDir) {',
-      r'  Remove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue',
-      r'}',
-      r'New-Item -ItemType Directory -Path $extractDir -Force | Out-Null',
-      r'Log "Extracting archive..."',
-      r'try {',
-      r'  Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force -ErrorAction Stop',
-      r'} catch {',
-      r'  Log "Fallback to .NET ZipFile (Win7)"',
-      r'  Add-Type -AssemblyName System.IO.Compression.FileSystem',
-      r'  [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $extractDir)',
-      r'}',
-      r'$srcRoot = $extractDir',
-      r'$items = Get-ChildItem -LiteralPath $extractDir -Force',
-      r'if ($items.Count -eq 1 -and $items[0].PSIsContainer) {',
-      r'  $srcRoot = $items[0].FullName',
-      r'}',
-      r'Log "Copying files from $srcRoot to $appDir"',
-      r"$srcClean = $srcRoot.TrimEnd('\')",
-      r"$dstClean = $appDir.TrimEnd('\')",
-      r'& robocopy "$srcClean" "$dstClean" /E /IS /IT /R:5 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null',
-      r'Log "Robocopy exit code: $LASTEXITCODE"',
-      r'Remove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue',
-      r'Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue',
-      r'$exePath = Join-Path $appDir $exeName',
-      r'Log "Launching $exePath"',
-      r'Start-Process -FilePath $exePath -WorkingDirectory $appDir',
-      r'Start-Sleep -Milliseconds 400',
-      "Remove-Item -LiteralPath '${escPs(vbsPath)}' -Force -ErrorAction SilentlyContinue",
-      "Remove-Item -LiteralPath '${escPs(psPath)}' -Force -ErrorAction SilentlyContinue",
-    ];
-
-    final vbsLines = <String>[
+    // Pure 7-bit ASCII VBS launcher — never mangles Cyrillic usernames or paths
+    final vbsScript = [
       'Set shell = CreateObject("WScript.Shell")',
-      'cmd = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File " & Chr(34) & "${escVbs(psPath)}" & Chr(34)',
+      'cmd = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand $encodedCmd"',
       'shell.Run cmd, 0, False',
-    ];
+    ].join('\r\n');
 
-    await File(psPath).writeAsString(psLines.join('\r\n'), flush: true);
-    await File(vbsPath).writeAsString(vbsLines.join('\r\n'), flush: true);
-    AppLogger.instance.info('UPDATER', 'Запуск тихого обновления Windows...');
+    await File(cfgPath).writeAsString(cfgLines.join('\n'), encoding: utf8, flush: true);
+    await File(psPath).writeAsString(psScript.trimLeft(), encoding: ascii, flush: true);
+    await File(vbsPath).writeAsString(vbsScript, encoding: ascii, flush: true);
+
+    AppLogger.instance.info('UPDATER', 'Запуск тихого Unicode-safe обновления Windows...');
     await Process.start(
       'wscript.exe',
       ['//B', '//Nologo', vbsPath],
