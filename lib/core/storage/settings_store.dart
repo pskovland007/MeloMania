@@ -37,6 +37,18 @@ class SettingsStore extends ChangeNotifier {
   bool autoCheckUpdates = true;
   bool verboseLogging = false;
 
+  // Память последнего выбранного режима для запуска в 2 касания и турбо-старта
+  bool lastIsParty = false;
+  String lastSoloFormat = 'classic';
+  String lastClipMode = 'intro3s';
+  String lastPartyMode = 'singleDevice';
+  bool lastPartyBlitz = false;
+  String lastEndCondition = 'byTracks';
+  int lastTimeLimitSeconds = 180;
+  String lastAnswerStyle = 'fourOptions';
+  String lastPlayer1Name = 'Красная';
+  String lastPlayer2Name = 'Синяя';
+
   MusicSourceMode get sourceMode {
     if (yandexEnabled && qobuzEnabled) return MusicSourceMode.both;
     if (qobuzEnabled && !yandexEnabled) return MusicSourceMode.qobuz;
@@ -85,6 +97,56 @@ class SettingsStore extends ChangeNotifier {
 
     autoCheckUpdates = _prefs?.getBool('auto_check_updates') ?? true;
     verboseLogging = _prefs?.getBool('verbose_logging') ?? false;
+
+    lastIsParty = _prefs?.getBool('last_is_party') ?? false;
+    lastSoloFormat = _prefs?.getString('last_solo_format') ?? 'classic';
+    lastClipMode = _prefs?.getString('last_clip_mode') ?? 'intro3s';
+    lastPartyMode = _prefs?.getString('last_party_mode') ?? 'singleDevice';
+    lastPartyBlitz = _prefs?.getBool('last_party_blitz') ?? false;
+    lastEndCondition = _prefs?.getString('last_end_condition') ?? 'byTracks';
+    lastTimeLimitSeconds = (_prefs?.getInt('last_time_limit_sec') ?? 180).clamp(60, 600);
+    lastAnswerStyle = _prefs?.getString('last_answer_style') ?? 'fourOptions';
+    lastPlayer1Name = _prefs?.getString('last_p1_name') ?? 'Красная';
+    lastPlayer2Name = _prefs?.getString('last_p2_name') ?? 'Синяя';
+    notifyListeners();
+  }
+
+  Future<void> saveLastGameSetup({
+    required bool isParty,
+    required String soloFormat,
+    required String clipMode,
+    required String partyMode,
+    required bool partyBlitz,
+    required String endCondition,
+    required int trackLimit,
+    required int timeLimitSeconds,
+    required String answerStyle,
+    required String player1Name,
+    required String player2Name,
+  }) async {
+    lastIsParty = isParty;
+    lastSoloFormat = soloFormat;
+    lastClipMode = clipMode;
+    lastPartyMode = partyMode;
+    lastPartyBlitz = partyBlitz;
+    lastEndCondition = endCondition;
+    tracksPerRound = trackLimit;
+    lastTimeLimitSeconds = timeLimitSeconds;
+    lastAnswerStyle = answerStyle;
+    lastPlayer1Name = player1Name.trim().isEmpty ? 'Красная' : player1Name.trim();
+    lastPlayer2Name = player2Name.trim().isEmpty ? 'Синяя' : player2Name.trim();
+
+    await _prefs?.setBool('last_is_party', lastIsParty);
+    await _prefs?.setString('last_solo_format', lastSoloFormat);
+    await _prefs?.setString('last_clip_mode', lastClipMode);
+    await _prefs?.setString('last_party_mode', lastPartyMode);
+    await _prefs?.setBool('last_party_blitz', lastPartyBlitz);
+    await _prefs?.setString('last_end_condition', lastEndCondition);
+    await _prefs?.setInt('tracks_per_round', tracksPerRound);
+    await _prefs?.setInt('last_time_limit_sec', lastTimeLimitSeconds);
+    await _prefs?.setString('last_answer_style', lastAnswerStyle);
+    await _prefs?.setString('last_p1_name', lastPlayer1Name);
+    await _prefs?.setString('last_p2_name', lastPlayer2Name);
     notifyListeners();
   }
 

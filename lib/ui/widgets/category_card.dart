@@ -9,6 +9,8 @@ class CategoryCard extends StatefulWidget {
     super.key,
     required this.playlist,
     required this.onTap,
+    this.onDoubleTap,
+    this.onLongPress,
     this.selected = false,
     this.isFavorite = false,
     this.onToggleFavorite,
@@ -17,6 +19,8 @@ class CategoryCard extends StatefulWidget {
 
   final PlaylistModel playlist;
   final VoidCallback onTap;
+  final VoidCallback? onDoubleTap;
+  final VoidCallback? onLongPress;
   final bool selected;
   final bool isFavorite;
   final VoidCallback? onToggleFavorite;
@@ -42,7 +46,7 @@ class _CategoryCardState extends State<CategoryCard> {
     final borderColor = widget.selected
         ? brandPrimary
         : (_hovered
-            ? Colors.white.withValues(alpha: 0.34)
+            ? brandPrimary.withValues(alpha: 0.72)
             : Colors.white.withValues(alpha: 0.13));
 
     return MouseRegion(
@@ -60,13 +64,13 @@ class _CategoryCardState extends State<CategoryCard> {
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: _hovered ? 0.38 : 0.24),
-              blurRadius: _hovered ? 18 : 10,
+              color: Colors.black.withValues(alpha: _hovered ? 0.42 : 0.24),
+              blurRadius: _hovered ? 20 : 10,
               offset: Offset(0, _hovered ? 6 : 3),
             ),
-            if (widget.selected)
+            if (_hovered || widget.selected)
               BoxShadow(
-                color: brandPrimary.withValues(alpha: 0.24),
+                color: brandPrimary.withValues(alpha: widget.selected ? 0.24 : 0.14),
                 blurRadius: 16,
               ),
           ],
@@ -77,12 +81,13 @@ class _CategoryCardState extends State<CategoryCard> {
             color: t.bgSecondary,
             child: InkWell(
               onTap: widget.onTap,
+              onDoubleTap: widget.onDoubleTap,
+              onLongPress: widget.onLongPress,
               splashColor: brandPrimary.withValues(alpha: 0.18),
               highlightColor: Colors.transparent,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  // Полноразмерный фон-обложка с плавным зумом при наведении
                   AnimatedScale(
                     scale: _hovered ? 1.05 : 1.0,
                     duration: const Duration(milliseconds: 240),
@@ -98,8 +103,6 @@ class _CategoryCardState extends State<CategoryCard> {
                           )
                         : PresetCoverBackdrop(playlist: playlist),
                   ),
-
-                  // Верхний и нижний градиенты для идеальной читаемости текста и кнопок
                   const IgnorePointer(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
@@ -117,14 +120,12 @@ class _CategoryCardState extends State<CategoryCard> {
                       ),
                     ),
                   ),
-
-                  // Тонкий верхний цветовой маркер источника (Яндекс / Qobuz)
                   Positioned(
                     top: 0,
                     left: 0,
                     right: 0,
                     child: Container(
-                      height: widget.selected ? 3.0 : 2.0,
+                      height: (_hovered || widget.selected) ? 3.0 : 2.0,
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           colors: [brandPrimary, brandSecondary],
@@ -132,8 +133,6 @@ class _CategoryCardState extends State<CategoryCard> {
                       ),
                     ),
                   ),
-
-                  // Контент поверх обложки
                   Padding(
                     padding: const EdgeInsets.fromLTRB(10, 10, 8, 10),
                     child: Column(

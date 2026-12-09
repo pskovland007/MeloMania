@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme_tokens.dart';
-import '../../data/models/quiz_mode.dart';
-import 'mode_selector.dart';
 
 class HomeControlsBar extends StatelessWidget {
   const HomeControlsBar({
@@ -14,9 +12,6 @@ class HomeControlsBar extends StatelessWidget {
     required this.onRefreshBatch,
     required this.onOpenStats,
     required this.onOpenSettings,
-    this.showInlineMode = false,
-    this.selectedMode,
-    this.onModeChanged,
   });
 
   final TextEditingController searchController;
@@ -27,9 +22,6 @@ class HomeControlsBar extends StatelessWidget {
   final VoidCallback onRefreshBatch;
   final VoidCallback onOpenStats;
   final VoidCallback onOpenSettings;
-  final bool showInlineMode;
-  final QuizMode? selectedMode;
-  final ValueChanged<QuizMode>? onModeChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -93,14 +85,6 @@ class HomeControlsBar extends StatelessWidget {
             ),
           ),
         ),
-        if (showInlineMode && selectedMode != null && onModeChanged != null) ...[
-          const SizedBox(width: 10),
-          ModeSelector(
-            selected: selectedMode!,
-            onChanged: onModeChanged!,
-            compact: true,
-          ),
-        ],
         const SizedBox(width: 8),
         _SquareIconBtn(
           tooltip: 'Рекорды и достижения',

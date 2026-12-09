@@ -12,11 +12,12 @@ class HomeCategoriesGrid extends StatelessWidget {
     required this.loading,
     required this.isSearchActive,
     required this.categories,
-    required this.selectedPlaylist,
     required this.columns,
     required this.onOpenSources,
     required this.onSelectPlaylist,
     required this.onPreviewTracks,
+    this.selectedPlaylist,
+    this.onTurboStart,
     this.isFavorite,
     this.onToggleFavorite,
     this.emptyMessage,
@@ -30,6 +31,7 @@ class HomeCategoriesGrid extends StatelessWidget {
   final int columns;
   final VoidCallback onOpenSources;
   final ValueChanged<PlaylistModel> onSelectPlaylist;
+  final ValueChanged<PlaylistModel>? onTurboStart;
   final ValueChanged<PlaylistModel> onPreviewTracks;
   final bool Function(PlaylistModel)? isFavorite;
   final ValueChanged<PlaylistModel>? onToggleFavorite;
@@ -38,7 +40,7 @@ class HomeCategoriesGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
-    final ratio = columns >= 3 ? 1.04 : 1.08;
+    final ratio = columns >= 3 ? 1.04 : 1.06;
     final gap = columns >= 3 ? 12.0 : 10.0;
 
     if (!hasSources) {
@@ -60,6 +62,7 @@ class HomeCategoriesGrid extends StatelessWidget {
       );
     }
     return GridView.builder(
+      padding: const EdgeInsets.only(bottom: 8),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: columns,
         crossAxisSpacing: gap,
@@ -75,6 +78,8 @@ class HomeCategoriesGrid extends StatelessWidget {
           isFavorite: isFavorite?.call(item) ?? false,
           onToggleFavorite: onToggleFavorite == null ? null : () => onToggleFavorite!(item),
           onTap: () => onSelectPlaylist(item),
+          onDoubleTap: onTurboStart == null ? null : () => onTurboStart!(item),
+          onLongPress: onTurboStart == null ? null : () => onTurboStart!(item),
           onPreviewTracks: () => onPreviewTracks(item),
         );
       },

@@ -26,7 +26,11 @@ class TrackQueue {
   List<TrackModel> get upcoming => List.unmodifiable(_queue);
   String get resolvedTitle {
     if (config.isMistakesMode) return 'Работа над ошибками';
-    if (config.format == GameFormat.roulette) return 'Жанровая рулетка';
+    if (config.usesRoulettePool) {
+      return config.format == GameFormat.guessYear
+          ? 'Рулетка • Год'
+          : 'Жанровая рулетка';
+    }
     if (config.format == GameFormat.guessYear) {
       return _activePlaylist != null
           ? '${_activePlaylist!.title} • Год'
@@ -41,7 +45,7 @@ class TrackQueue {
     }
 
     List<TrackModel> loaded;
-    if (config.format == GameFormat.roulette) {
+    if (config.usesRoulettePool) {
       loaded = await registry.loadRouletteTracks(limit: 65);
     } else {
       _activePlaylist = config.playlist;

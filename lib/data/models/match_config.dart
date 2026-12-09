@@ -21,7 +21,7 @@ enum GameFormat {
         GameFormat.blitz => 'Трек играет непрерывно — жми быстрее!',
         GameFormat.survival => '3 жизни, ускорение 5с → 3с → 1с',
         GameFormat.roulette => 'Случайный микс из разных жанров',
-        GameFormat.guessYear => 'Определи год релиза трека на шкале времени',
+        GameFormat.guessYear => 'Определи год релиза на шкале времени',
       };
 }
 
@@ -58,6 +58,7 @@ class MatchConfig {
     required this.answerStyle,
     this.isRandomTheme = false,
     this.isMistakesMode = false,
+    this.isRouletteSource = false,
   });
 
   final PlaylistModel? playlist;
@@ -69,6 +70,9 @@ class MatchConfig {
   final AnswerStyle answerStyle;
   final bool isRandomTheme;
   final bool isMistakesMode;
+  final bool isRouletteSource;
+
+  bool get usesRoulettePool => format == GameFormat.roulette || isRouletteSource;
 
   bool get isTimed =>
       format == GameFormat.blitz || endCondition == MatchEndCondition.byTime;
@@ -78,13 +82,16 @@ class MatchConfig {
 
   String get headerTitle {
     if (isMistakesMode) return 'Работа над ошибками';
-    if (format == GameFormat.roulette) return 'Жанровая рулетка';
+    if (usesRoulettePool) return 'Жанровая рулетка';
     return playlist?.title ?? 'Случайная тема';
   }
 
   String get rulesBadge {
     if (isMistakesMode) return 'Работа над ошибками • ${clipMode.title}';
-    final parts = <String>[format.title];
+    final parts = <String>[
+      if (isRouletteSource && format != GameFormat.roulette) 'Рулетка',
+      format.title,
+    ];
     if (format != GameFormat.blitz && format != GameFormat.survival) {
       parts.add(clipMode.title);
     }
