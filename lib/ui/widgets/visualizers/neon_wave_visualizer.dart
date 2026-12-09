@@ -6,17 +6,13 @@ class NeonWaveVisualizer extends StatefulWidget {
   const NeonWaveVisualizer({
     super.key,
     required this.isPlaying,
-    required this.progress,
     required this.isMania,
     required this.fullAnimations,
-    required this.statusLabel,
   });
 
   final bool isPlaying;
-  final double progress;
   final bool isMania;
   final bool fullAnimations;
-  final String statusLabel;
 
   @override
   State<NeonWaveVisualizer> createState() => _NeonWaveVisualizerState();
@@ -24,149 +20,161 @@ class NeonWaveVisualizer extends StatefulWidget {
 
 class _NeonWaveVisualizerState extends State<NeonWaveVisualizer>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
+  late final AnimationController _ctrl;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
+    _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1400),
+      duration: const Duration(milliseconds: 2400),
     )..repeat();
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _ctrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
-    return SizedBox(
-      height: 152,
-      width: double.infinity,
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) {
-          return CustomPaint(
-            painter: _NeonWavePainter(
-              phase: _controller.value * 2 * pi,
-              progress: widget.progress,
-              isPlaying: widget.isPlaying,
-              isMania: widget.isMania,
-              fullAnimations: widget.fullAnimations,
-              primary: t.accentPrimary,
-              secondary: t.accentSecondary,
-              trackBg: t.cardBorder,
-            ),
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    widget.isPlaying ? Icons.graphic_eq_rounded : Icons.hearing_rounded,
-                    color: widget.isMania ? t.accentSecondary : t.accentPrimary,
-                    size: 28,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    widget.statusLabel,
-                    style: TextStyle(
-                      color: t.textPrimary,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (_, __) => CustomPaint(
+        size: const Size(double.infinity, 118),
+        painter: _NeonOscilloscopePainter(
+          phase: _ctrl.value * 2 * pi,
+          primary: t.accentPrimary,
+          secondary: t.accentSecondary,
+          isPlaying: widget.isPlaying,
+          isMania: widget.isMania,
+          fullAnimations: widget.fullAnimations,
+        ),
       ),
     );
   }
 }
 
-class _NeonWavePainter extends CustomPainter {
-  _NeonWavePainter({
+class _NeonOscilloscopePainter extends CustomPainter {
+  _NeonOscilloscopePainter({
     required this.phase,
-    required this.progress,
+    required this.primary,
+    required this.secondary,
     required this.isPlaying,
     required this.isMania,
     required this.fullAnimations,
-    required this.primary,
-    required this.secondary,
-    required this.trackBg,
   });
 
   final double phase;
-  final double progress;
+  final Color primary;
+  final Color secondary;
   final bool isPlaying;
   final bool isMania;
   final bool fullAnimations;
-  final Color primary;
-  final Color secondary;
-  final Color trackBg;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = min(size.width, size.height) * 0.37;
+    final cy = size.height * 0.52;
 
-    // Неоновая расходящаяся волна по горизонтали
-    final wavePaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = isMania ? 2.8 : 2.0
-      ..color = secondary.withValues(alpha: isPlaying ? 0.78 : 0.25);
-
-    if (fullAnimations) {
-      wavePaint.maskFilter = MaskFilter.blur(BlurStyle.normal, isMania ? 6 : 3);
+    // Тонкая фоновая сетка осциллографа
+    final gridPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.05)
+      ..strokeWidth = 1.0;
+    for (var y = size.height * 0.2; y < size.height; y += size.height * 0.2) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
     }
 
+    final ampScale = isPlaying
+        ? (isMania ? 0.42 : (fullAnimations ? 0.36 : 0.24))
+        : 0.06;
+
+    _drawWave(
+      canvas,
+      size,
+      cy: cy,
+      color: secondary,
+      amp: size.height * ampScale * 0.85,
+      freq: 2.6,
+      phaseShift: -phase * 1.4 + 1.1,
+      strokeWidth: 2.0,
+      glowAlpha: isPlaying ? 0.30 : 0.10,
+    );
+
+    _drawWave(
+      canvas,
+      size,
+      cy: cy,
+      color: primary,
+      amp: size.height * ampScale,
+      freq: 3.4,
+      phaseShift: phase * 2.0,
+      strokeWidth: 2.6,
+      glowAlpha: isPlaying ? 0.44 : 0.14,
+    );
+
+    // Третья тонкая гармоника при игре
+    if (isPlaying && fullAnimations) {
+      _drawWave(
+        canvas,
+        size,
+        cy: cy,
+        color: isMania ? const Color(0xFFFFD166) : Colors.white,
+        amp: size.height * ampScale * 0.48,
+        freq: 5.5,
+        phaseShift: phase * 3.0 + 0.5,
+        strokeWidth: 1.3,
+        glowAlpha: 0.22,
+      );
+    }
+  }
+
+  void _drawWave(
+    Canvas canvas,
+    Size size, {
+    required double cy,
+    required Color color,
+    required double amp,
+    required double freq,
+    required double phaseShift,
+    required double strokeWidth,
+    required double glowAlpha,
+  }) {
     final path = Path();
-    final amp = isPlaying ? (isMania ? 24.0 : 15.0) : 3.0;
-    for (var x = 0.0; x <= size.width; x += 6) {
-      final norm = (x - center.dx) / (size.width / 2);
-      final envelope = exp(-norm * norm * 2.2);
-      final y = center.dy + sin(x * 0.055 + phase * (isMania ? 2 : 1)) * amp * envelope;
-      if (x == 0) {
+    const steps = 90;
+    for (var i = 0; i <= steps; i++) {
+      final t = i / steps;
+      final x = t * size.width;
+      final window = sin(t * pi); // плавное затухание по краям
+      final y = cy +
+          (sin(t * pi * 2 * freq + phaseShift) * 0.72 +
+                  sin(t * pi * 2 * (freq * 1.7) - phaseShift * 0.6) * 0.28) *
+              amp *
+              window;
+      if (i == 0) {
         path.moveTo(x, y);
       } else {
         path.lineTo(x, y);
       }
     }
-    canvas.drawPath(path, wavePaint);
 
-    // Фоновое кольцо кругового таймера
-    canvas.drawCircle(
-      center,
-      radius,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 6
-        ..color = trackBg.withValues(alpha: 0.4),
-    );
-
-    // Активная дуга таймера
-    final sweepPaint = Paint()
+    final glow = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 6
+      ..strokeWidth = strokeWidth + 5
       ..strokeCap = StrokeCap.round
-      ..shader = SweepGradient(colors: [primary, secondary, primary])
-          .createShader(Rect.fromCircle(center: center, radius: radius));
+      ..color = color.withValues(alpha: glowAlpha)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
+    canvas.drawPath(path, glow);
 
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      -pi / 2,
-      2 * pi * progress.clamp(0.0, 1.0),
-      false,
-      sweepPaint,
-    );
+    final core = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round
+      ..color = color.withValues(alpha: isPlaying ? 0.96 : 0.5);
+    canvas.drawPath(path, core);
   }
 
   @override
-  bool shouldRepaint(covariant _NeonWavePainter old) =>
-      old.phase != phase || old.progress != progress || old.isPlaying != isPlaying || old.isMania != isMania;
+  bool shouldRepaint(covariant _NeonOscilloscopePainter old) => true;
 }

@@ -37,7 +37,8 @@ class SettingsStore extends ChangeNotifier {
   bool autoCheckUpdates = true;
   bool verboseLogging = false;
 
-  // Память последнего выбранного режима для запуска в 2 касания и турбо-старта
+  // Память последнего выбора для 4-шагового мастера и турбо-старта
+  String lastAudience = 'solo'; // solo | duel | teams
   bool lastIsParty = false;
   String lastSoloFormat = 'classic';
   String lastClipMode = 'intro3s';
@@ -99,9 +100,13 @@ class SettingsStore extends ChangeNotifier {
     verboseLogging = _prefs?.getBool('verbose_logging') ?? false;
 
     lastIsParty = _prefs?.getBool('last_is_party') ?? false;
+    lastPartyMode = _prefs?.getString('last_party_mode') ?? 'singleDevice';
+    lastAudience = _prefs?.getString('last_audience') ??
+        (!lastIsParty
+            ? 'solo'
+            : (lastPartyMode == 'singleDevice' ? 'duel' : 'teams'));
     lastSoloFormat = _prefs?.getString('last_solo_format') ?? 'classic';
     lastClipMode = _prefs?.getString('last_clip_mode') ?? 'intro3s';
-    lastPartyMode = _prefs?.getString('last_party_mode') ?? 'singleDevice';
     lastPartyBlitz = _prefs?.getBool('last_party_blitz') ?? false;
     lastEndCondition = _prefs?.getString('last_end_condition') ?? 'byTracks';
     lastTimeLimitSeconds = (_prefs?.getInt('last_time_limit_sec') ?? 180).clamp(60, 600);
@@ -112,6 +117,7 @@ class SettingsStore extends ChangeNotifier {
   }
 
   Future<void> saveLastGameSetup({
+    required String audience,
     required bool isParty,
     required String soloFormat,
     required String clipMode,
@@ -124,6 +130,7 @@ class SettingsStore extends ChangeNotifier {
     required String player1Name,
     required String player2Name,
   }) async {
+    lastAudience = audience;
     lastIsParty = isParty;
     lastSoloFormat = soloFormat;
     lastClipMode = clipMode;
@@ -136,6 +143,7 @@ class SettingsStore extends ChangeNotifier {
     lastPlayer1Name = player1Name.trim().isEmpty ? 'Красная' : player1Name.trim();
     lastPlayer2Name = player2Name.trim().isEmpty ? 'Синяя' : player2Name.trim();
 
+    await _prefs?.setString('last_audience', lastAudience);
     await _prefs?.setBool('last_is_party', lastIsParty);
     await _prefs?.setString('last_solo_format', lastSoloFormat);
     await _prefs?.setString('last_clip_mode', lastClipMode);

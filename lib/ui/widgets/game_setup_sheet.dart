@@ -11,7 +11,7 @@ import '../screens/duel_draft_screen.dart';
 import '../screens/duel_screen.dart';
 import '../screens/party_lobby_screen.dart';
 import '../screens/quiz_screen.dart';
-import 'game_setup_rules_section.dart';
+import 'game_wizard_steps.dart';
 import 'playlist_tracks_sheet.dart';
 import 'preset_cover_backdrop.dart';
 import 'special_sources_strip.dart';
@@ -48,7 +48,7 @@ class GameSetupSheet extends StatefulWidget {
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 540, maxHeight: 680),
+              constraints: const BoxConstraints(maxWidth: 560, maxHeight: 700),
               child: GameSetupSheet(
                 source: source,
                 settings: settings,
@@ -83,7 +83,7 @@ class GameSetupSheet extends StatefulWidget {
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(ctx).height * 0.88,
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.90,
           ),
           child: GameSetupSheet(
             source: source,
@@ -96,13 +96,20 @@ class GameSetupSheet extends StatefulWidget {
     );
   }
 
-  /// Турбо-старт (двойной клик на ПК или долгое нажатие на телефоне)
+  /// Турбо-старт (двойной клик на ПК, долгое нажатие на телефоне или кнопка ⚡ Быстро)
   static void turboLaunch(
     BuildContext context, {
     required GameTopicSource source,
     required SettingsStore settings,
     required ProviderRegistry registry,
   }) {
+    final audience = source.isMistakes
+        ? GameAudience.solo
+        : (source.isDraft
+            ? (GameAudience.fromName(settings.lastAudience) == GameAudience.teams
+                ? GameAudience.teams
+                : GameAudience.duel)
+            : GameAudience.fromName(settings.lastAudience));
     final clipMode = QuizMode.values.firstWhere(
       (e) => e.name == settings.lastClipMode,
       orElse: () => QuizMode.intro3s,
@@ -111,10 +118,13 @@ class GameSetupSheet extends StatefulWidget {
       (e) => e.name == settings.lastSoloFormat && e != GameFormat.roulette,
       orElse: () => GameFormat.classic,
     );
-    final partyMode = DuelInputMode.values.firstWhere(
+    var partyMode = DuelInputMode.values.firstWhere(
       (e) => e.name == settings.lastPartyMode,
       orElse: () => DuelInputMode.singleDevice,
     );
+    if (audience == GameAudience.teams && partyMode == DuelInputMode.singleDevice) {
+      partyMode = DuelInputMode.wifiBuzzers;
+    }
     final endCond = MatchEndCondition.values.firstWhere(
       (e) => e.name == settings.lastEndCondition,
       orElse: () => MatchEndCondition.byTracks,
@@ -124,13 +134,12 @@ class GameSetupSheet extends StatefulWidget {
       orElse: () => AnswerStyle.fourOptions,
     );
 
-    final isParty = source.isDraft ? true : (source.isMistakes ? false : settings.lastIsParty);
     _navigateToMatch(
       Navigator.of(context),
       source: source,
       settings: settings,
       registry: registry,
-      isParty: isParty,
+      audience: audience,
       soloFormat: soloFormat,
       partyMode: partyMode,
       partyBlitz: settings.lastPartyBlitz,
@@ -149,7 +158,7 @@ class GameSetupSheet extends StatefulWidget {
     required GameTopicSource source,
     required SettingsStore settings,
     required ProviderRegistry registry,
-    required bool isParty,
+    required GameAudience audience,
     required GameFormat soloFormat,
     required DuelInputMode partyMode,
     required bool partyBlitz,
@@ -161,7 +170,7 @@ class GameSetupSheet extends StatefulWidget {
     required String p1Name,
     required String p2Name,
   }) {
-    if (!isParty || source.isMistakes) {
+    if (audience == GameAudience.solo || source.isMistakes) {
       final config = MatchConfig(
         playlist: source.playlist,
         format: source.isMistakes ? GameFormat.classic : soloFormat,
@@ -188,6 +197,11 @@ class GameSetupSheet extends StatefulWidget {
       return;
     }
 
+    final effectivePartyMode =
+        audience == GameAudience.teams && partyMode == DuelInputMode.singleDevice
+            ? DuelInputMode.wifiBuzzers
+            : partyMode;
+
     final themeSrc = source.isDraft
         ? DuelThemeSource.draft5to1
         : (source.isRoulette
@@ -197,7 +211,7 @@ class GameSetupSheet extends StatefulWidget {
                 : DuelThemeSource.selected));
 
     final effectiveStyle =
-        partyMode == DuelInputMode.wifiArena && answerStyle == AnswerStyle.verbal
+        effectivePartyMode == DuelInputMode.wifiArena && answerStyle == AnswerStyle.verbal
             ? AnswerStyle.fourOptions
             : answerStyle;
 
@@ -210,7 +224,7 @@ class GameSetupSheet extends StatefulWidget {
       trackLimit: trackLimit > 0 ? trackLimit : 10,
       timeLimitSeconds: timeLimitSeconds,
       answerStyle: effectiveStyle,
-      inputMode: partyMode,
+      inputMode: effectivePartyMode,
       player1Name: p1Name.trim().isEmpty ? 'Красная' : p1Name.trim(),
       player2Name: p2Name.trim().isEmpty ? 'Синяя' : p2Name.trim(),
     );
@@ -246,7 +260,12 @@ class GameSetupSheet extends StatefulWidget {
 }
 
 class _GameSetupSheetState extends State<GameSetupSheet> {
-  late bool _isParty;
+  static const _stepNames = ['Игроки', 'Режим', 'Длительность', 'Ответ'];
+
+  late int _step; // 0..3
+  bool _goingForward = true;
+
+  late GameAudience _audience;
   late GameFormat _soloFormat;
   late DuelInputMode _partyMode;
   late bool _partyBlitz;
@@ -257,15 +276,24 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
   late AnswerStyle _answerStyle;
   late final TextEditingController _p1Ctrl;
   late final TextEditingController _p2Ctrl;
-  bool _showAdvanced = false;
+
+  int get _minStep => widget.source.isMistakes ? 2 : 0;
 
   @override
   void initState() {
     super.initState();
     final s = widget.settings;
-    _isParty = widget.source.isDraft
-        ? true
-        : (widget.source.isMistakes ? false : s.lastIsParty);
+    _step = _minStep;
+
+    if (widget.source.isMistakes) {
+      _audience = GameAudience.solo;
+    } else if (widget.source.isDraft) {
+      final saved = GameAudience.fromName(s.lastAudience);
+      _audience = saved == GameAudience.teams ? GameAudience.teams : GameAudience.duel;
+    } else {
+      _audience = GameAudience.fromName(s.lastAudience);
+    }
+
     _soloFormat = GameFormat.values.firstWhere(
       (e) => e.name == s.lastSoloFormat && e != GameFormat.roulette,
       orElse: () => GameFormat.classic,
@@ -274,6 +302,9 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
       (e) => e.name == s.lastPartyMode,
       orElse: () => DuelInputMode.singleDevice,
     );
+    if (_audience == GameAudience.teams && _partyMode == DuelInputMode.singleDevice) {
+      _partyMode = DuelInputMode.wifiBuzzers;
+    }
     _partyBlitz = s.lastPartyBlitz;
     _clipMode = QuizMode.values.firstWhere(
       (e) => e.name == s.lastClipMode,
@@ -300,9 +331,19 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
     super.dispose();
   }
 
-  Future<void> _onStartPressed() async {
+  void _goToStep(int target) {
+    final clamped = target.clamp(_minStep, 3);
+    if (clamped == _step) return;
+    setState(() {
+      _goingForward = clamped > _step;
+      _step = clamped;
+    });
+  }
+
+  Future<void> _launchMatch() async {
     await widget.settings.saveLastGameSetup(
-      isParty: _isParty,
+      audience: _audience.name,
+      isParty: _audience != GameAudience.solo,
       soloFormat: _soloFormat.name,
       clipMode: _clipMode.name,
       partyMode: _partyMode.name,
@@ -322,7 +363,7 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
       source: widget.source,
       settings: widget.settings,
       registry: widget.registry,
-      isParty: _isParty,
+      audience: _audience,
       soloFormat: _soloFormat,
       partyMode: _partyMode,
       partyBlitz: _partyBlitz,
@@ -336,10 +377,10 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
     );
   }
 
-  String _ctaLabel() {
+  String _finalCtaLabel() {
     if (widget.source.isMistakes) return 'ПОВТОРИТЬ ОШИБКИ';
     if (widget.source.isDraft) return 'К ОТСЕВУ ТЕМ 5 → 1';
-    if (_isParty) {
+    if (_audience != GameAudience.solo) {
       return switch (_partyMode) {
         DuelInputMode.singleDevice => 'НАЧАТЬ MELODUEL',
         DuelInputMode.wifiBuzzers => 'ПОДКЛЮЧИТЬ КНОПКИ (QR)',
@@ -347,6 +388,30 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
       };
     }
     return 'НАЧАТЬ • ${_soloFormat.title.toUpperCase()}';
+  }
+
+  String _summaryLine() {
+    final parts = <String>[_audience.title];
+    if (widget.source.isMistakes) {
+      parts.add('Ошибки');
+    } else if (_audience == GameAudience.solo) {
+      parts.add(_soloFormat.title);
+    } else {
+      parts.add(_partyBlitz ? 'Блиц' : _partyMode.title);
+    }
+    if (_step >= 3) {
+      final isTimed = (_audience == GameAudience.solo && _soloFormat == GameFormat.blitz) ||
+          (_audience != GameAudience.solo && _partyBlitz) ||
+          _endCondition == MatchEndCondition.byTime;
+      if (_audience == GameAudience.solo && _soloFormat == GameFormat.survival) {
+        parts.add('3 жизни');
+      } else if (isTimed && !widget.source.isMistakes) {
+        parts.add('${_timeLimitSeconds ~/ 60} мин');
+      } else if (!widget.source.isMistakes) {
+        parts.add(_trackLimit <= 0 ? '∞' : '$_trackLimit тр.');
+      }
+    }
+    return parts.join(' • ');
   }
 
   @override
@@ -369,13 +434,12 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
           ),
           child: Stack(
             children: [
-              // Тонкая размытая обложка темы в верхней части окна
               if (widget.source.coverUrl != null && widget.source.coverUrl!.isNotEmpty)
                 Positioned(
                   top: 0,
                   left: 0,
                   right: 0,
-                  height: 150,
+                  height: 145,
                   child: IgnorePointer(
                     child: Opacity(
                       opacity: 0.18,
@@ -396,7 +460,7 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
                 children: [
                   if (!widget.isDesktopDialog)
                     Padding(
-                      padding: const EdgeInsets.only(top: 10, bottom: 4),
+                      padding: const EdgeInsets.only(top: 10, bottom: 2),
                       child: Container(
                         width: 40,
                         height: 4,
@@ -406,94 +470,47 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
                         ),
                       ),
                     ),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      18,
+                      widget.isDesktopDialog ? 16 : 8,
+                      14,
+                      10,
+                    ),
+                    child: Column(
+                      children: [
+                        _buildHeader(t),
+                        const SizedBox(height: 12),
+                        _buildStepper(t),
+                      ],
+                    ),
+                  ),
+                  Divider(height: 1, color: t.cardBorder),
                   Flexible(
                     child: SingleChildScrollView(
-                      padding: EdgeInsets.fromLTRB(
-                        18,
-                        widget.isDesktopDialog ? 18 : 10,
-                        18,
-                        14,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _buildHeader(t),
-                          const SizedBox(height: 14),
-                          if (!widget.source.isMistakes && !widget.source.isDraft) ...[
-                            _buildAudienceSwitcher(t),
-                            const SizedBox(height: 14),
-                          ],
-                          _buildModesGrid(t),
-                          const SizedBox(height: 12),
-                          GameSetupRulesSection(
-                            isParty: _isParty,
-                            isMistakes: widget.source.isMistakes,
-                            soloFormat: _soloFormat,
-                            partyMode: _partyMode,
-                            partyBlitz: _partyBlitz,
-                            clipMode: _clipMode,
-                            endCondition: _endCondition,
-                            trackLimit: _trackLimit,
-                            timeLimitSeconds: _timeLimitSeconds,
-                            answerStyle: _answerStyle,
-                            showAdvanced: _showAdvanced,
-                            p1Controller: _p1Ctrl,
-                            p2Controller: _p2Ctrl,
-                            onClipModeChanged: (m) => setState(() => _clipMode = m),
-                            onPartyBlitzChanged: (b) => setState(() => _partyBlitz = b),
-                            onEndConditionChanged: (e) => setState(() => _endCondition = e),
-                            onTrackLimitChanged: (c) => setState(() => _trackLimit = c),
-                            onTimeLimitChanged: (sec) =>
-                                setState(() => _timeLimitSeconds = sec),
-                            onAnswerStyleChanged: (st) =>
-                                setState(() => _answerStyle = st),
-                            onToggleAdvanced: () =>
-                                setState(() => _showAdvanced = !_showAdvanced),
-                          ),
-                        ],
+                      padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 240),
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        transitionBuilder: (child, anim) {
+                          final beginX = _goingForward ? 0.14 : -0.14;
+                          return FadeTransition(
+                            opacity: anim,
+                            child: SlideTransition(
+                              position: Tween<Offset>(
+                                begin: Offset(beginX, 0),
+                                end: Offset.zero,
+                              ).animate(anim),
+                              child: child,
+                            ),
+                          );
+                        },
+                        child: _buildCurrentStep(),
                       ),
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 4, 18, 16),
-                    child: SizedBox(
-                      width: double.infinity,
-                      height: 48,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: t.accentGradient,
-                          borderRadius: BorderRadius.circular(13),
-                          boxShadow: t.accentShadow,
-                        ),
-                        child: ElevatedButton.icon(
-                          onPressed: _onStartPressed,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.transparent,
-                            shadowColor: Colors.transparent,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(13),
-                            ),
-                          ),
-                          icon: Icon(
-                            _isParty && _partyMode != DuelInputMode.singleDevice
-                                ? Icons.qr_code_2_rounded
-                                : Icons.play_arrow_rounded,
-                            size: 22,
-                          ),
-                          label: Text(
-                            _ctaLabel(),
-                            style: const TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 0.4,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                  _buildFooter(t),
                 ],
               ),
             ],
@@ -508,25 +525,24 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
     return Row(
       children: [
         _TopicThumb(source: widget.source, tokens: t),
-        const SizedBox(width: 12),
+        const SizedBox(width: 11),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 widget.source.title,
-                maxLines: 2,
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: t.textPrimary,
-                  fontSize: 16,
+                  fontSize: 15.5,
                   fontWeight: FontWeight.w800,
-                  height: 1.18,
                 ),
               ),
               const SizedBox(height: 2),
               Text(
-                widget.source.subtitle,
+                _step == _minStep ? widget.source.subtitle : _summaryLine(),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: t.textSecondary, fontSize: 12),
@@ -534,7 +550,42 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
             ],
           ),
         ),
+        if (_step < 3)
+          Tooltip(
+            message: 'Быстрый старт с прошлыми правилами',
+            child: InkWell(
+              onTap: _launchMatch,
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                decoration: BoxDecoration(
+                  color: t.accentPrimary.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: t.accentPrimary.withValues(alpha: 0.55),
+                    width: 1.0,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.bolt_rounded, size: 15, color: t.accentPrimary),
+                    const SizedBox(width: 3),
+                    Text(
+                      'Быстро',
+                      style: TextStyle(
+                        color: t.accentPrimary,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         if (pl != null) ...[
+          const SizedBox(width: 4),
           ListenableBuilder(
             listenable: FavoritesStore.instance,
             builder: (_, __) {
@@ -546,20 +597,20 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
                 icon: Icon(
                   fav ? Icons.star_rounded : Icons.star_outline_rounded,
                   color: fav ? const Color(0xFFFFB800) : t.textSecondary,
-                  size: 21,
+                  size: 20,
                 ),
               );
             },
           ),
           IconButton(
-            tooltip: 'Посмотреть треки',
+            tooltip: 'Список треков',
             visualDensity: VisualDensity.compact,
             onPressed: () => PlaylistTracksSheet.show(
               context,
               playlist: pl,
               registry: widget.registry,
             ),
-            icon: Icon(Icons.queue_music_rounded, color: t.textSecondary, size: 21),
+            icon: Icon(Icons.queue_music_rounded, color: t.textSecondary, size: 20),
           ),
         ],
         if (widget.isDesktopDialog)
@@ -567,222 +618,189 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
             tooltip: 'Закрыть',
             visualDensity: VisualDensity.compact,
             onPressed: () => Navigator.of(context).pop(),
-            icon: Icon(Icons.close_rounded, color: t.textSecondary, size: 20),
+            icon: Icon(Icons.close_rounded, color: t.textSecondary, size: 19),
           ),
       ],
     );
   }
 
-  Widget _buildAudienceSwitcher(AppThemeTokens t) {
-    final trackFill = Color.alphaBlend(
-      Colors.white.withValues(alpha: 0.05),
-      t.bgSecondary,
-    );
-
-    return Container(
-      height: 44,
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: trackFill,
-        borderRadius: BorderRadius.circular(13),
-        border: Border.all(color: t.cardBorder, width: 1.0),
-      ),
-      child: Stack(
-        children: [
-          AnimatedAlign(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            alignment: _isParty ? Alignment.centerRight : Alignment.centerLeft,
-            child: FractionallySizedBox(
-              widthFactor: 0.5,
-              heightFactor: 1.0,
-              child: Container(
-                decoration: BoxDecoration(
-                  gradient: t.accentGradient,
-                  borderRadius: BorderRadius.circular(9),
+  Widget _buildStepper(AppThemeTokens t) {
+    return Row(
+      children: [
+        for (var i = 0; i < 4; i++) ...[
+          Expanded(
+            child: GestureDetector(
+              onTap: i >= _minStep ? () => _goToStep(i) : null,
+              child: Opacity(
+                opacity: i < _minStep ? 0.35 : 1.0,
+                child: Column(
+                  children: [
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      height: 4,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(3),
+                        gradient: i <= _step ? t.accentGradient : null,
+                        color: i <= _step ? null : Colors.white.withValues(alpha: 0.12),
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      '${i + 1}. ${_stepNames[i]}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: i == _step
+                            ? t.textPrimary
+                            : (i < _step ? t.accentPrimary : t.textSecondary),
+                        fontSize: 10.5,
+                        fontWeight: i == _step ? FontWeight.w800 : FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
-          Row(
-            children: [
-              Expanded(
-                child: _SwitchTab(
-                  icon: Icons.person_rounded,
-                  label: 'Один (Соло)',
-                  active: !_isParty,
-                  tokens: t,
-                  onTap: () => setState(() => _isParty = false),
+          if (i < 3) const SizedBox(width: 6),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildCurrentStep() {
+    return switch (_step) {
+      0 => WizardStep1Audience(
+          selected: _audience,
+          allowSolo: !widget.source.isDraft,
+          onSelect: (aud) {
+            setState(() {
+              _audience = aud;
+              if (aud == GameAudience.teams && _partyMode == DuelInputMode.singleDevice) {
+                _partyMode = DuelInputMode.wifiBuzzers;
+              }
+              _goingForward = true;
+              _step = 1;
+            });
+          },
+        ),
+      1 => WizardStep2Mode(
+          audience: _audience,
+          soloFormat: _soloFormat,
+          partyMode: _partyMode,
+          partyBlitz: _partyBlitz,
+          onSelectSolo: (fmt) {
+            setState(() {
+              _soloFormat = fmt;
+              _goingForward = true;
+              _step = 2;
+            });
+          },
+          onSelectParty: (mode, blitz) {
+            setState(() {
+              _partyMode = mode;
+              _partyBlitz = blitz;
+              if (mode == DuelInputMode.wifiArena && _answerStyle == AnswerStyle.verbal) {
+                _answerStyle = AnswerStyle.fourOptions;
+              }
+              _goingForward = true;
+              _step = 2;
+            });
+          },
+        ),
+      2 => WizardStep3Duration(
+          audience: _audience,
+          isMistakes: widget.source.isMistakes,
+          soloFormat: _soloFormat,
+          partyBlitz: _partyBlitz,
+          clipMode: _clipMode,
+          endCondition: _endCondition,
+          trackLimit: _trackLimit,
+          timeLimitSeconds: _timeLimitSeconds,
+          onClipModeChanged: (m) => setState(() => _clipMode = m),
+          onEndConditionChanged: (e) => setState(() => _endCondition = e),
+          onTrackLimitChanged: (c) => setState(() => _trackLimit = c),
+          onTimeLimitChanged: (sec) => setState(() => _timeLimitSeconds = sec),
+        ),
+      _ => WizardStep4Answer(
+          audience: _audience,
+          soloFormat: _soloFormat,
+          partyMode: _partyMode,
+          isMistakes: widget.source.isMistakes,
+          answerStyle: _answerStyle,
+          p1Controller: _p1Ctrl,
+          p2Controller: _p2Ctrl,
+          onAnswerStyleChanged: (st) => setState(() => _answerStyle = st),
+        ),
+    };
+  }
+
+  Widget _buildFooter(AppThemeTokens t) {
+    final canGoBack = _step > _minStep;
+    final isLastStep = _step == 3;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 4, 18, 16),
+      child: Row(
+        children: [
+          if (canGoBack) ...[
+            SizedBox(
+              height: 46,
+              child: OutlinedButton.icon(
+                onPressed: () => _goToStep(_step - 1),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  side: BorderSide(color: t.cardBorder, width: 1.0),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                label: const Text('Назад', style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
+            ),
+            const SizedBox(width: 10),
+          ],
+          Expanded(
+            child: SizedBox(
+              height: 46,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: t.accentGradient,
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: isLastStep ? t.accentShadow : null,
+                ),
+                child: ElevatedButton.icon(
+                  onPressed: isLastStep ? _launchMatch : () => _goToStep(_step + 1),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    shadowColor: Colors.transparent,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: Icon(
+                    isLastStep
+                        ? (_audience != GameAudience.solo &&
+                                _partyMode != DuelInputMode.singleDevice
+                            ? Icons.qr_code_2_rounded
+                            : Icons.play_arrow_rounded)
+                        : Icons.arrow_forward_rounded,
+                    size: 20,
+                  ),
+                  label: Text(
+                    isLastStep ? _finalCtaLabel() : 'ДАЛЕЕ',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
                 ),
               ),
-              Expanded(
-                child: _SwitchTab(
-                  icon: Icons.groups_rounded,
-                  label: 'Компания (2–6)',
-                  active: _isParty,
-                  tokens: t,
-                  onTap: () => setState(() => _isParty = true),
-                ),
-              ),
-            ],
+            ),
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildModesGrid(AppThemeTokens t) {
-    if (widget.source.isMistakes) {
-      return Container(
-        padding: const EdgeInsets.all(13),
-        decoration: BoxDecoration(
-          color: const Color(0xFFA855F7).withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: const Color(0xFFA855F7).withValues(alpha: 0.5),
-            width: 1.0,
-          ),
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.psychology_rounded, color: Color(0xFFA855F7), size: 26),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Тренировка промахов',
-                    style: TextStyle(
-                      color: t.textPrimary,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Угаданные песни автоматически исчезают из копилки ошибок',
-                    style: TextStyle(color: t.textSecondary, fontSize: 11.5),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 220),
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeInCubic,
-      transitionBuilder: (child, anim) => FadeTransition(
-        opacity: anim,
-        child: SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(0, 0.04),
-            end: Offset.zero,
-          ).animate(anim),
-          child: child,
-        ),
-      ),
-      child: _isParty ? _buildPartyTiles(t) : _buildSoloTiles(t),
-    );
-  }
-
-  Widget _buildSoloTiles(AppThemeTokens t) {
-    const items = [
-      (GameFormat.classic, Icons.music_note_rounded, 'Классика', 'Отрывки 1–5с и Припев', Color(0xFF38BDF8)),
-      (GameFormat.blitz, Icons.bolt_rounded, 'Блиц', 'На скорость с таймером', Color(0xFFFFB800)),
-      (GameFormat.survival, Icons.favorite_rounded, 'Выживание', '3 жизни и ускорение', Color(0xFFFF5E73)),
-      (GameFormat.guessYear, Icons.calendar_month_rounded, 'Угадай год', 'Шкала 1960–2026', Color(0xFF22C55E)),
-    ];
-
-    return Column(
-      key: const ValueKey('solo_tiles'),
-      children: [
-        Row(
-          children: [
-            Expanded(child: _soloTile(t, items[0])),
-            const SizedBox(width: 8),
-            Expanded(child: _soloTile(t, items[1])),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(child: _soloTile(t, items[2])),
-            const SizedBox(width: 8),
-            Expanded(child: _soloTile(t, items[3])),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _soloTile(
-    AppThemeTokens t,
-    (GameFormat, IconData, String, String, Color) item,
-  ) {
-    final selected = _soloFormat == item.$1;
-    return _ModeOptionTile(
-      icon: item.$2,
-      title: item.$3,
-      subtitle: item.$4,
-      accent: item.$5,
-      selected: selected,
-      tokens: t,
-      onTap: () => setState(() => _soloFormat = item.$1),
-    );
-  }
-
-  Widget _buildPartyTiles(AppThemeTokens t) {
-    return Column(
-      key: const ValueKey('party_tiles'),
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: _ModeOptionTile(
-                icon: Icons.smartphone_rounded,
-                title: 'Дуэль (1 экран)',
-                subtitle: '180° телефон / клавиши ПК',
-                accent: const Color(0xFFFF5E73),
-                selected: _partyMode == DuelInputMode.singleDevice,
-                tokens: t,
-                onTap: () => setState(() => _partyMode = DuelInputMode.singleDevice),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _ModeOptionTile(
-                icon: Icons.touch_app_rounded,
-                title: 'Кнопки Wi-Fi',
-                subtitle: '2–6 команд по QR-коду',
-                accent: const Color(0xFF38BDF8),
-                selected: _partyMode == DuelInputMode.wifiBuzzers,
-                tokens: t,
-                onTap: () => setState(() => _partyMode = DuelInputMode.wifiBuzzers),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        _ModeOptionTile(
-          icon: Icons.groups_rounded,
-          title: 'Квиз-арена (Kahoot по Wi-Fi)',
-          subtitle: '2–6 команд одновременно отвечают на 4 варианта со своих смартфонов',
-          accent: const Color(0xFF22C55E),
-          selected: _partyMode == DuelInputMode.wifiArena,
-          tokens: t,
-          onTap: () => setState(() {
-            _partyMode = DuelInputMode.wifiArena;
-            if (_answerStyle == AnswerStyle.verbal) {
-              _answerStyle = AnswerStyle.fourOptions;
-            }
-          }),
-        ),
-      ],
     );
   }
 }
@@ -795,19 +813,19 @@ class _TopicThumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(13);
+    final radius = BorderRadius.circular(12);
     if (source.playlist != null) {
       final url = source.playlist!.coverUrl;
       return ClipRRect(
         borderRadius: radius,
         child: SizedBox(
-          width: 54,
-          height: 54,
+          width: 46,
+          height: 46,
           child: (url != null && url.isNotEmpty)
               ? Image.network(
                   url,
                   fit: BoxFit.cover,
-                  cacheWidth: 160,
+                  cacheWidth: 150,
                   filterQuality: FilterQuality.high,
                   errorBuilder: (_, __, ___) =>
                       PresetCoverBackdrop(playlist: source.playlist!, compact: true),
@@ -818,163 +836,13 @@ class _TopicThumb extends StatelessWidget {
     }
 
     return Container(
-      width: 54,
-      height: 54,
+      width: 46,
+      height: 46,
       decoration: BoxDecoration(
         gradient: tokens.accentGradient,
         borderRadius: radius,
       ),
-      child: Icon(source.special!.icon, color: Colors.white, size: 26),
-    );
-  }
-}
-
-class _SwitchTab extends StatelessWidget {
-  const _SwitchTab({
-    required this.icon,
-    required this.label,
-    required this.active,
-    required this.tokens,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool active;
-  final AppThemeTokens tokens;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 16,
-              color: active ? Colors.white : tokens.textSecondary,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                color: active ? Colors.white : tokens.textSecondary,
-                fontSize: 13,
-                fontWeight: active ? FontWeight.w800 : FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ModeOptionTile extends StatefulWidget {
-  const _ModeOptionTile({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.accent,
-    required this.selected,
-    required this.tokens,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final Color accent;
-  final bool selected;
-  final AppThemeTokens tokens;
-  final VoidCallback onTap;
-
-  @override
-  State<_ModeOptionTile> createState() => _ModeOptionTileState();
-}
-
-class _ModeOptionTileState extends State<_ModeOptionTile> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = widget.tokens;
-    final fill = Color.alphaBlend(
-      widget.selected
-          ? widget.accent.withValues(alpha: 0.18)
-          : Colors.white.withValues(alpha: _hovered ? 0.06 : 0.03),
-      t.bgSecondary,
-    );
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
-          decoration: BoxDecoration(
-            color: fill,
-            borderRadius: BorderRadius.circular(13),
-            border: Border.all(
-              color: widget.selected
-                  ? widget.accent
-                  : (_hovered ? Colors.white.withValues(alpha: 0.25) : t.cardBorder),
-              width: widget.selected ? 1.4 : 1.0,
-            ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: widget.accent.withValues(alpha: widget.selected ? 0.24 : 0.14),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(widget.icon, color: widget.accent, size: 18),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      widget.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: t.textPrimary,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 1.5),
-                    Text(
-                      widget.subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: t.textSecondary,
-                        fontSize: 11,
-                        height: 1.18,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      child: Icon(source.special!.icon, color: Colors.white, size: 22),
     );
   }
 }

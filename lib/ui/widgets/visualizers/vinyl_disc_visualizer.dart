@@ -6,165 +6,206 @@ class VinylDiscVisualizer extends StatefulWidget {
   const VinylDiscVisualizer({
     super.key,
     required this.isPlaying,
-    required this.progress,
     required this.isMania,
     required this.fullAnimations,
-    required this.statusLabel,
+    this.progress = 0.0,
   });
 
   final bool isPlaying;
-  final double progress;
   final bool isMania;
   final bool fullAnimations;
-  final String statusLabel;
+  final double progress;
 
   @override
   State<VinylDiscVisualizer> createState() => _VinylDiscVisualizerState();
 }
 
 class _VinylDiscVisualizerState extends State<VinylDiscVisualizer>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _spin;
+  late final AnimationController _arm;
 
   @override
   void initState() {
     super.initState();
     _spin = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 4),
-    )..repeat();
+      duration: const Duration(milliseconds: 3600),
+    );
+    _arm = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 340),
+      value: widget.isPlaying ? 1.0 : 0.0,
+    );
+    if (widget.isPlaying) _spin.repeat();
+  }
+
+  @override
+  void didUpdateWidget(covariant VinylDiscVisualizer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isPlaying != oldWidget.isPlaying) {
+      if (widget.isPlaying) {
+        _spin.repeat();
+        _arm.forward();
+      } else {
+        _spin.stop();
+        _arm.reverse();
+      }
+    }
   }
 
   @override
   void dispose() {
     _spin.dispose();
+    _arm.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          width: 146,
-          height: 146,
-          child: AnimatedBuilder(
-            animation: _spin,
-            builder: (context, _) {
-              final angle = widget.isPlaying
-                  ? _spin.value * 2 * pi * (widget.isMania ? 1.5 : 1.0)
-                  : 0.0;
-              return CustomPaint(
-                painter: _VinylRingPainter(
-                  angle: angle,
-                  progress: widget.progress,
-                  isPlaying: widget.isPlaying,
-                  isMania: widget.isMania,
-                  fullAnimations: widget.fullAnimations,
-                  primary: t.accentPrimary,
-                  secondary: t.accentSecondary,
-                  surface: t.bgPrimary,
-                ),
-              );
-            },
+    return SizedBox(
+      height: 118,
+      width: 170,
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_spin, _arm]),
+        builder: (_, __) => CustomPaint(
+          painter: _VinylTurntablePainter(
+            angle: _spin.value * 2 * pi,
+            armDrop: Curves.easeOutCubic.transform(_arm.value),
+            progress: widget.progress,
+            primary: t.accentPrimary,
+            secondary: t.accentSecondary,
+            isPlaying: widget.isPlaying,
+            isMania: widget.isMania,
           ),
         ),
-        const SizedBox(height: 8),
-        Text(
-          widget.statusLabel,
-          style: TextStyle(color: t.textSecondary, fontSize: 12, fontWeight: FontWeight.w600),
-        ),
-      ],
+      ),
     );
   }
 }
 
-class _VinylRingPainter extends CustomPainter {
-  _VinylRingPainter({
+class _VinylTurntablePainter extends CustomPainter {
+  _VinylTurntablePainter({
     required this.angle,
+    required this.armDrop,
     required this.progress,
-    required this.isPlaying,
-    required this.isMania,
-    required this.fullAnimations,
     required this.primary,
     required this.secondary,
-    required this.surface,
+    required this.isPlaying,
+    required this.isMania,
   });
 
   final double angle;
+  final double armDrop;
   final double progress;
-  final bool isPlaying;
-  final bool isMania;
-  final bool fullAnimations;
   final Color primary;
   final Color secondary;
-  final Color surface;
+  final bool isPlaying;
+  final bool isMania;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final discR = size.width * 0.35;
+    final center = Offset(size.width * 0.44, size.height * 0.5);
+    final radius = min(size.width * 0.36, size.height * 0.46);
 
-    // Кольцевой эквалайзер вокруг пластинки
-    final bars = fullAnimations ? 32 : 16;
-    final barPaint = Paint()
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round;
+    // Кольцо прогресса вокруг диска
+    final ringTrack = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.0
+      ..color = Colors.white.withValues(alpha: 0.10);
+    canvas.drawCircle(center, radius + 5, ringTrack);
 
-    for (var i = 0; i < bars; i++) {
-      final theta = (2 * pi * i / bars) - pi / 2;
-      final pulse = isPlaying
-          ? (0.35 + 0.65 * (0.5 + 0.5 * sin(angle * 4 + i * 0.7))) * (isMania ? 1.3 : 1.0)
-          : 0.18;
-      final barLen = 5 + 13 * pulse;
-      final p1 = center + Offset(cos(theta), sin(theta)) * (discR + 5);
-      final p2 = center + Offset(cos(theta), sin(theta)) * (discR + 5 + barLen);
-      final filled = (i / bars) <= progress;
-      barPaint.color = filled ? primary : secondary.withValues(alpha: 0.35);
-      canvas.drawLine(p1, p2, barPaint);
+    if (progress > 0.005) {
+      final ringArc = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.2
+        ..strokeCap = StrokeCap.round
+        ..shader = SweepGradient(
+          colors: [primary, secondary, primary],
+        ).createShader(Rect.fromCircle(center: center, radius: radius + 5));
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: radius + 5),
+        -pi / 2,
+        2 * pi * progress.clamp(0.0, 1.0),
+        false,
+        ringArc,
+      );
     }
 
-    // Сама виниловая пластинка
+    // Пластинка (вращается)
     canvas.save();
     canvas.translate(center.dx, center.dy);
     canvas.rotate(angle);
 
-    canvas.drawCircle(Offset.zero, discR, Paint()..color = const Color(0xFF171514));
-    final groovePaint = Paint()
+    final discFill = Paint()..color = const Color(0xFF141212);
+    canvas.drawCircle(Offset.zero, radius, discFill);
+
+    // Световой блик на виниле
+    final sheen = Paint()
+      ..shader = SweepGradient(
+        colors: [
+          Colors.white.withValues(alpha: 0.0),
+          Colors.white.withValues(alpha: 0.14),
+          Colors.white.withValues(alpha: 0.0),
+          Colors.white.withValues(alpha: 0.10),
+          Colors.white.withValues(alpha: 0.0),
+        ],
+      ).createShader(Rect.fromCircle(center: Offset.zero, radius: radius));
+    canvas.drawCircle(Offset.zero, radius, sheen);
+
+    // Дорожки
+    final groove = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..color = Colors.white.withValues(alpha: 0.08);
-    for (final ratio in [0.88, 0.74, 0.60]) {
-      canvas.drawCircle(Offset.zero, discR * ratio, groovePaint);
+      ..strokeWidth = 0.8
+      ..color = Colors.white.withValues(alpha: 0.09);
+    for (var r = radius * 0.48; r < radius * 0.94; r += 4.5) {
+      canvas.drawCircle(Offset.zero, r, groove);
     }
 
-    // Блик вращения
-    canvas.drawArc(
-      Rect.fromCircle(center: Offset.zero, radius: discR * 0.8),
-      -0.4,
-      0.8,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3
-        ..color = primary.withValues(alpha: 0.25),
-    );
+    // Центральный пятак (яблоко пластинки)
+    final labelPaint = Paint()
+      ..shader = LinearGradient(
+        colors: isMania ? [primary, const Color(0xFFFFD166)] : [primary, secondary],
+      ).createShader(Rect.fromCircle(center: Offset.zero, radius: radius * 0.36));
+    canvas.drawCircle(Offset.zero, radius * 0.36, labelPaint);
 
-    // Центральный янтарно-медный лейбл
-    canvas.drawCircle(
-      Offset.zero,
-      discR * 0.36,
-      Paint()
-        ..shader = LinearGradient(colors: [primary, secondary])
-            .createShader(Rect.fromCircle(center: Offset.zero, radius: discR * 0.36)),
-    );
-    canvas.drawCircle(Offset.zero, 5, Paint()..color = surface);
+    // Метка вращения на пятаке
+    final dotPaint = Paint()..color = Colors.black.withValues(alpha: 0.45);
+    canvas.drawCircle(Offset(radius * 0.21, 0), 2.5, dotPaint);
+
+    // Шпиндель
+    canvas.drawCircle(Offset.zero, 4.5, Paint()..color = const Color(0xFF0E1117));
     canvas.restore();
+
+    // Анимированный тонарм справа
+    final pivot = Offset(center.dx + radius + 24, center.dy - radius * 0.62);
+    final armAngle = 0.18 + armDrop * 0.34;
+    canvas.save();
+    canvas.translate(pivot.dx, pivot.dy);
+    canvas.rotate(armAngle);
+
+    final armPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.82)
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(Offset.zero, Offset(-6, radius * 1.15), armPaint);
+
+    final headPaint = Paint()..color = primary;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(-8, radius * 1.2), width: 7, height: 11),
+        const Radius.circular(2),
+      ),
+      headPaint,
+    );
+    canvas.restore();
+
+    // Основание тонарма
+    canvas.drawCircle(pivot, 7.0, Paint()..color = const Color(0xFF2B3242));
+    canvas.drawCircle(pivot, 3.0, Paint()..color = primary);
   }
 
   @override
-  bool shouldRepaint(covariant _VinylRingPainter old) =>
-      old.angle != angle || old.progress != progress || old.isPlaying != isPlaying || old.isMania != isMania;
+  bool shouldRepaint(covariant _VinylTurntablePainter old) => true;
 }

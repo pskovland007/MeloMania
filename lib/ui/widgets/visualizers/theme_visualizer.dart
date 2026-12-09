@@ -13,6 +13,8 @@ class ThemeVisualizer extends StatelessWidget {
     required this.isMania,
     required this.fullAnimations,
     required this.statusLabel,
+    this.showProgressBar = true,
+    this.showStatusLabel = true,
   });
 
   final bool isPlaying;
@@ -20,32 +22,63 @@ class ThemeVisualizer extends StatelessWidget {
   final bool isMania;
   final bool fullAnimations;
   final String statusLabel;
+  final bool showProgressBar;
+  final bool showStatusLabel;
 
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
-    return switch (t.themeType) {
+    final clampedProgress = progress.clamp(0.0, 1.0);
+
+    final visual = switch (t.themeType) {
       AppThemeType.glass => GlassBarsVisualizer(
           isPlaying: isPlaying,
-          progress: progress,
           isMania: isMania,
           fullAnimations: fullAnimations,
-          statusLabel: statusLabel,
         ),
       AppThemeType.neon => NeonWaveVisualizer(
           isPlaying: isPlaying,
-          progress: progress,
           isMania: isMania,
           fullAnimations: fullAnimations,
-          statusLabel: statusLabel,
         ),
       AppThemeType.vinyl => VinylDiscVisualizer(
           isPlaying: isPlaying,
-          progress: progress,
           isMania: isMania,
           fullAnimations: fullAnimations,
-          statusLabel: statusLabel,
+          progress: clampedProgress,
         ),
     };
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Center(child: visual),
+        if (showProgressBar) ...[
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: clampedProgress,
+              minHeight: 4.5,
+              color: t.accentPrimary,
+              backgroundColor: Colors.white.withValues(alpha: 0.10),
+            ),
+          ),
+        ],
+        if (showStatusLabel && statusLabel.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            statusLabel,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: t.textSecondary,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ],
+    );
   }
 }

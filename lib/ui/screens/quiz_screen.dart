@@ -9,11 +9,10 @@ import '../widgets/blitz_buzzer_panel.dart';
 import '../widgets/dynamic_cover_backdrop.dart';
 import '../widgets/quiz_action_row.dart';
 import '../widgets/quiz_options_grid.dart';
-import '../widgets/quiz_reveal_card.dart';
+import '../widgets/quiz_stage_deck.dart';
 import '../widgets/quiz_top_bar.dart';
 import '../widgets/themed_background.dart';
 import '../widgets/verbal_answer_panel.dart';
-import '../widgets/visualizers/theme_visualizer.dart';
 import '../widgets/year_guess_panel.dart';
 import 'result_screen.dart';
 
@@ -146,6 +145,20 @@ class _QuizScreenState extends State<QuizScreen> {
     super.dispose();
   }
 
+  String _formatDeckTime() {
+    if (_ctrl.phase == QuizPhase.revealed) return '';
+    if (_ctrl.isBlitz) {
+      final sec = (_ctrl.blitzElapsedMs / 1000.0).toStringAsFixed(1);
+      return '${sec}с';
+    }
+    final totalMs = _ctrl.extensionsUsed > 0
+        ? _ctrl.activeClipMode.extendStepMs
+        : _ctrl.activeClipMode.clipDurationMs;
+    final currentSec = ((totalMs * _ctrl.clipProgress) / 1000.0).toStringAsFixed(1);
+    final totalSec = (totalMs / 1000.0).toStringAsFixed(1);
+    return '$currentSec / ${totalSec}с';
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
@@ -166,7 +179,7 @@ class _QuizScreenState extends State<QuizScreen> {
           child: SafeArea(
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 820),
+                constraints: const BoxConstraints(maxWidth: 860),
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
                   child: Column(
@@ -239,42 +252,32 @@ class _QuizScreenState extends State<QuizScreen> {
     if (q == null) return const SizedBox.shrink();
     final revealed = _ctrl.phase == QuizPhase.revealed;
     final status = _ctrl.phase == QuizPhase.blitzListening
-        ? 'Слушаем трек — жми быстрее!'
+        ? 'БЛИЦ • ЖМИ БЫСТРЕЕ!'
         : (_ctrl.isAudioPlaying
-            ? 'Слушаем (${_ctrl.activeClipMode.title})...'
+            ? 'СЛУШАЕМ ТРЕК'
             : (revealed
-                ? 'Правильный ответ'
-                : (_ctrl.isGuessYear ? 'Выбери год релиза!' : 'Твой ответ!')));
+                ? 'ОТВЕТ РАСКРЫТ'
+                : (_ctrl.isGuessYear ? 'ВЫБЕРИ ГОД РЕЛИЗА' : 'ТВОЙ ОТВЕТ!')));
+
+    final modePill = _ctrl.stats.isManiaActive
+        ? 'МАНИЯ ×2'
+        : (_ctrl.isBlitz ? 'БЛИЦ' : _ctrl.activeClipMode.subtitle);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(
-          height: 188,
-          child: ThemedCard(
-            highlightBorder: _ctrl.stats.isManiaActive,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Center(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
-                child: revealed
-                    ? QuizRevealCard(
-                        key: const ValueKey('reveal'),
-                        track: q.targetTrack,
-                        isCorrect: _ctrl.lastAnswerCorrect ?? false,
-                        breakdown: _ctrl.stats.lastBreakdown,
-                      )
-                    : ThemeVisualizer(
-                        key: const ValueKey('viz'),
-                        isPlaying: _ctrl.isAudioPlaying,
-                        progress: _ctrl.clipProgress,
-                        isMania: _ctrl.stats.isManiaActive,
-                        fullAnimations: widget.settings.fullEqualizerAnimations,
-                        statusLabel: status,
-                      ),
-              ),
-            ),
-          ),
+        QuizStageDeck(
+          isPlaying: _ctrl.isAudioPlaying,
+          revealed: revealed,
+          progress: _ctrl.clipProgress,
+          isMania: _ctrl.stats.isManiaActive,
+          fullAnimations: widget.settings.fullEqualizerAnimations,
+          statusLabel: status,
+          modePill: modePill,
+          timeBadge: _formatDeckTime(),
+          track: q.targetTrack,
+          lastAnswerCorrect: _ctrl.lastAnswerCorrect ?? false,
+          breakdown: _ctrl.stats.lastBreakdown,
         ),
         const SizedBox(height: 10),
         QuizActionRow(controller: _ctrl),
