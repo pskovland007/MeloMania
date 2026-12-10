@@ -136,6 +136,7 @@ class DuelPlayerPanel extends StatelessWidget {
                 largeFont: largeFont,
                 showCover: showCovers,
                 answerStyle: controller.config.answerStyle,
+                compact: true,
                 onTap: () => controller.submitOption(playerId, idx),
               ),
             ),

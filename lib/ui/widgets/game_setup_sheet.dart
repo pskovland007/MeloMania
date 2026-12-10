@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../core/storage/favorites_store.dart';
@@ -36,19 +37,23 @@ class GameSetupSheet extends StatefulWidget {
     required SettingsStore settings,
     required ProviderRegistry registry,
   }) {
-    final isDesktop = MediaQuery.sizeOf(context).width >= 720;
+    final size = MediaQuery.sizeOf(context);
+    final isDesktop = size.width >= 720;
+
     if (isDesktop) {
+      final fixedHeight = min(size.height - 48, 595.0).clamp(420.0, 595.0);
       return showGeneralDialog<void>(
         context: context,
         barrierDismissible: true,
         barrierLabel: 'Настройка игры',
-        barrierColor: Colors.black.withValues(alpha: 0.56),
+        barrierColor: Colors.black.withValues(alpha: 0.58),
         transitionDuration: const Duration(milliseconds: 240),
         pageBuilder: (ctx, _, __) => Center(
           child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560, maxHeight: 700),
+            padding: const EdgeInsets.all(20),
+            child: SizedBox(
+              width: 560,
+              height: fixedHeight,
               child: GameSetupSheet(
                 source: source,
                 settings: settings,
@@ -78,21 +83,25 @@ class GameSetupSheet extends StatefulWidget {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      barrierColor: Colors.black.withValues(alpha: 0.58),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(ctx).height * 0.90,
+      barrierColor: Colors.black.withValues(alpha: 0.60),
+      builder: (ctx) {
+        final screenH = MediaQuery.sizeOf(ctx).height;
+        final kb = MediaQuery.viewInsetsOf(ctx).bottom;
+        final availH = max(380.0, screenH - kb - 36);
+        final fixedH = min(availH, min(screenH * 0.78, 585.0));
+        return Padding(
+          padding: EdgeInsets.only(bottom: kb),
+          child: SizedBox(
+            height: fixedH,
+            child: GameSetupSheet(
+              source: source,
+              settings: settings,
+              registry: registry,
+              isDesktopDialog: false,
+            ),
           ),
-          child: GameSetupSheet(
-            source: source,
-            settings: settings,
-            registry: registry,
-            isDesktopDialog: false,
-          ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -144,6 +153,7 @@ class GameSetupSheet extends StatefulWidget {
       partyMode: partyMode,
       partyBlitz: settings.lastPartyBlitz,
       clipMode: clipMode,
+      startFromChorus: settings.lastStartFromChorus,
       endCondition: endCond,
       trackLimit: settings.tracksPerRound,
       timeLimitSeconds: settings.lastTimeLimitSeconds,
@@ -163,6 +173,7 @@ class GameSetupSheet extends StatefulWidget {
     required DuelInputMode partyMode,
     required bool partyBlitz,
     required QuizMode clipMode,
+    required bool startFromChorus,
     required MatchEndCondition endCondition,
     required int trackLimit,
     required int timeLimitSeconds,
@@ -183,6 +194,7 @@ class GameSetupSheet extends StatefulWidget {
         answerStyle: soloFormat == GameFormat.guessYear
             ? AnswerStyle.fourOptions
             : answerStyle,
+        startFromChorus: startFromChorus,
         isRandomTheme: source.isRandom,
         isMistakesMode: source.isMistakes,
         isRouletteSource: source.isRoulette,
@@ -224,6 +236,7 @@ class GameSetupSheet extends StatefulWidget {
       trackLimit: trackLimit > 0 ? trackLimit : 10,
       timeLimitSeconds: timeLimitSeconds,
       answerStyle: effectiveStyle,
+      startFromChorus: startFromChorus,
       inputMode: effectivePartyMode,
       player1Name: p1Name.trim().isEmpty ? 'Красная' : p1Name.trim(),
       player2Name: p2Name.trim().isEmpty ? 'Синяя' : p2Name.trim(),
@@ -270,6 +283,7 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
   late DuelInputMode _partyMode;
   late bool _partyBlitz;
   late QuizMode _clipMode;
+  late bool _startFromChorus;
   late MatchEndCondition _endCondition;
   late int _trackLimit;
   late int _timeLimitSeconds;
@@ -310,6 +324,7 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
       (e) => e.name == s.lastClipMode,
       orElse: () => QuizMode.intro3s,
     );
+    _startFromChorus = s.lastStartFromChorus;
     _endCondition = MatchEndCondition.values.firstWhere(
       (e) => e.name == s.lastEndCondition,
       orElse: () => MatchEndCondition.byTracks,
@@ -346,6 +361,7 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
       isParty: _audience != GameAudience.solo,
       soloFormat: _soloFormat.name,
       clipMode: _clipMode.name,
+      startFromChorus: _startFromChorus,
       partyMode: _partyMode.name,
       partyBlitz: _partyBlitz,
       endCondition: _endCondition.name,
@@ -368,6 +384,7 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
       partyMode: _partyMode,
       partyBlitz: _partyBlitz,
       clipMode: _clipMode,
+      startFromChorus: _startFromChorus,
       endCondition: _endCondition,
       trackLimit: _trackLimit,
       timeLimitSeconds: _timeLimitSeconds,
@@ -400,6 +417,7 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
       parts.add(_partyBlitz ? 'Блиц' : _partyMode.title);
     }
     if (_step >= 3) {
+      if (_startFromChorus || _clipMode.isFlash) parts.add('Припев');
       final isTimed = (_audience == GameAudience.solo && _soloFormat == GameFormat.blitz) ||
           (_audience != GameAudience.solo && _partyBlitz) ||
           _endCondition == MatchEndCondition.byTime;
@@ -417,7 +435,7 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
-    final baseFill = Color.alphaBlend(t.surface, t.bgPrimary);
+    final baseFill = Color.lerp(t.bgPrimary, t.bgSecondary, 0.55)!;
     final radius = widget.isDesktopDialog
         ? BorderRadius.circular(22)
         : const BorderRadius.vertical(top: Radius.circular(24));
@@ -427,22 +445,23 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
         child: Material(
-          color: baseFill.withValues(alpha: 0.96),
+          color: baseFill.withValues(alpha: 0.97),
           shape: RoundedRectangleBorder(
             borderRadius: radius,
-            side: BorderSide(color: t.cardBorder, width: 1.0),
+            side: BorderSide(color: Colors.white.withValues(alpha: 0.14), width: 1.0),
           ),
           child: Stack(
+            fit: StackFit.expand,
             children: [
               if (widget.source.coverUrl != null && widget.source.coverUrl!.isNotEmpty)
                 Positioned(
                   top: 0,
                   left: 0,
                   right: 0,
-                  height: 145,
+                  height: 140,
                   child: IgnorePointer(
                     child: Opacity(
-                      opacity: 0.18,
+                      opacity: 0.16,
                       child: ImageFiltered(
                         imageFilter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
                         child: Image.network(
@@ -456,7 +475,6 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
                   ),
                 ),
               Column(
-                mainAxisSize: MainAxisSize.min,
                 children: [
                   if (!widget.isDesktopDialog)
                     Padding(
@@ -485,16 +503,16 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
                       ],
                     ),
                   ),
-                  Divider(height: 1, color: t.cardBorder),
-                  Flexible(
+                  Divider(height: 1, color: Colors.white.withValues(alpha: 0.10)),
+                  Expanded(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
                       child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 240),
+                        duration: const Duration(milliseconds: 220),
                         switchInCurve: Curves.easeOutCubic,
                         switchOutCurve: Curves.easeInCubic,
                         transitionBuilder: (child, anim) {
-                          final beginX = _goingForward ? 0.14 : -0.14;
+                          final beginX = _goingForward ? 0.12 : -0.12;
                           return FadeTransition(
                             opacity: anim,
                             child: SlideTransition(
@@ -510,6 +528,7 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
                       ),
                     ),
                   ),
+                  Divider(height: 1, color: Colors.white.withValues(alpha: 0.08)),
                   _buildFooter(t),
                 ],
               ),
@@ -714,10 +733,12 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
           soloFormat: _soloFormat,
           partyBlitz: _partyBlitz,
           clipMode: _clipMode,
+          startFromChorus: _startFromChorus,
           endCondition: _endCondition,
           trackLimit: _trackLimit,
           timeLimitSeconds: _timeLimitSeconds,
           onClipModeChanged: (m) => setState(() => _clipMode = m),
+          onStartFromChorusChanged: (v) => setState(() => _startFromChorus = v),
           onEndConditionChanged: (e) => setState(() => _endCondition = e),
           onTrackLimitChanged: (c) => setState(() => _trackLimit = c),
           onTimeLimitChanged: (sec) => setState(() => _timeLimitSeconds = sec),
@@ -740,7 +761,7 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
     final isLastStep = _step == 3;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 4, 18, 16),
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
       child: Row(
         children: [
           if (canGoBack) ...[
@@ -750,7 +771,7 @@ class _GameSetupSheetState extends State<GameSetupSheet> {
                 onPressed: () => _goToStep(_step - 1),
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 14),
-                  side: BorderSide(color: t.cardBorder, width: 1.0),
+                  side: BorderSide(color: Colors.white.withValues(alpha: 0.16), width: 1.0),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
                 icon: const Icon(Icons.arrow_back_rounded, size: 18),

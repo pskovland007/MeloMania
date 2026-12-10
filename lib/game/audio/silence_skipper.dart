@@ -11,14 +11,16 @@ class SilenceSkipper {
     TrackModel track,
     QuizMode mode, {
     required bool skipIntroSilence,
+    bool? startFromChorus,
   }) {
     final durationMs = track.durationMs;
 
-    if (mode.isChorus) {
-      return _computeRatioStartMs(durationMs, mode.clipDurationMs, 0.29, 0.35);
-    }
     if (mode.isFlash) {
       return _computeRatioStartMs(durationMs, mode.clipDurationMs, 0.28, 0.65);
+    }
+    final useChorus = startFromChorus ?? mode.isChorus;
+    if (useChorus) {
+      return _computeRatioStartMs(durationMs, mode.clipDurationMs, 0.29, 0.36);
     }
 
     if (!skipIntroSilence) return 0;
@@ -32,7 +34,14 @@ class SilenceSkipper {
     return baseOffsetMs;
   }
 
-  int computeBlitzStartMs(TrackModel track, {required bool skipIntroSilence}) {
+  int computeBlitzStartMs(
+    TrackModel track, {
+    required bool skipIntroSilence,
+    bool startFromChorus = false,
+  }) {
+    if (startFromChorus) {
+      return _computeRatioStartMs(track.durationMs, 15000, 0.29, 0.36);
+    }
     if (!skipIntroSilence) return 0;
     const baseOffsetMs = 850;
     if (track.durationMs > 10000) return baseOffsetMs;

@@ -38,6 +38,7 @@ class DuelConfig {
     required this.trackLimit,
     required this.timeLimitSeconds,
     required this.answerStyle,
+    this.startFromChorus = false,
     this.inputMode = DuelInputMode.singleDevice,
     this.player1Name = 'Красная',
     this.player2Name = 'Синяя',
@@ -51,10 +52,12 @@ class DuelConfig {
   final int trackLimit;
   final int timeLimitSeconds;
   final AnswerStyle answerStyle;
+  final bool startFromChorus;
   final DuelInputMode inputMode;
   final String player1Name;
   final String player2Name;
 
+  bool get effectiveStartFromChorus => startFromChorus || clipMode.isFlash;
   bool get isTimed => isBlitz || endCondition == MatchEndCondition.byTime;
   bool get isRoulette => themeSource == DuelThemeSource.roulette;
   bool get isWifiMode =>
@@ -65,6 +68,7 @@ class DuelConfig {
     PlaylistModel? playlist,
     DuelThemeSource? themeSource,
     DuelInputMode? inputMode,
+    bool? startFromChorus,
   }) {
     return DuelConfig(
       playlist: playlist ?? this.playlist,
@@ -75,6 +79,7 @@ class DuelConfig {
       trackLimit: trackLimit,
       timeLimitSeconds: timeLimitSeconds,
       answerStyle: answerStyle,
+      startFromChorus: startFromChorus ?? this.startFromChorus,
       inputMode: inputMode ?? this.inputMode,
       player1Name: player1Name,
       player2Name: player2Name,
@@ -92,6 +97,7 @@ class DuelConfig {
       trackLimit: trackLimit,
       timeLimitSeconds: timeLimitSeconds,
       answerStyle: answerStyle,
+      startFromChorus: effectiveStartFromChorus,
       isRandomTheme: themeSource == DuelThemeSource.randomTheme && playlist == null,
     );
   }
@@ -100,6 +106,7 @@ class DuelConfig {
     final parts = <String>[
       if (isArenaMode) 'Квиз-арена' else if (isWifiMode) 'Wi-Fi 2–6',
       isBlitz ? 'Блиц' : 'Дуэль',
+      if (effectiveStartFromChorus) 'Припев',
       if (isRoulette) 'Рулетка',
       if (isTimed) '${timeLimitSeconds ~/ 60} мин' else '$trackLimit треков',
       answerStyle.title,

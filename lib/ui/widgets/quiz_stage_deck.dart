@@ -20,6 +20,7 @@ class QuizStageDeck extends StatefulWidget {
     required this.track,
     required this.lastAnswerCorrect,
     required this.breakdown,
+    this.isChorusStart = false,
   });
 
   final bool isPlaying;
@@ -33,6 +34,7 @@ class QuizStageDeck extends StatefulWidget {
   final TrackModel track;
   final bool lastAnswerCorrect;
   final ScoreBreakdown? breakdown;
+  final bool isChorusStart;
 
   @override
   State<QuizStageDeck> createState() => _QuizStageDeckState();
@@ -47,7 +49,7 @@ class _QuizStageDeckState extends State<QuizStageDeck>
     super.initState();
     _pulse = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1100),
+      duration: const Duration(milliseconds: 1400),
     )..repeat(reverse: true);
   }
 
@@ -60,24 +62,29 @@ class _QuizStageDeckState extends State<QuizStageDeck>
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
-    final baseFill = Color.alphaBlend(t.surface, t.bgSecondary);
+    final deepTop = Color.lerp(t.bgPrimary, t.bgSecondary, 0.35)!;
+    final deepBottom = Color.lerp(t.bgPrimary, t.bgSecondary, 0.72)!;
     final radius = BorderRadius.circular(t.cardRadius + 2);
     final clamped = widget.progress.clamp(0.0, 1.0);
 
     final borderColor = widget.revealed
-        ? (widget.lastAnswerCorrect ? t.success : t.danger).withValues(alpha: 0.72)
+        ? (widget.lastAnswerCorrect ? t.success : t.danger).withValues(alpha: 0.75)
         : (widget.isMania
             ? t.accentPrimary.withValues(alpha: 0.85)
             : (widget.isPlaying
-                ? t.accentPrimary.withValues(alpha: 0.45)
-                : t.cardBorder));
+                ? t.accentPrimary.withValues(alpha: 0.38)
+                : Colors.white.withValues(alpha: 0.12)));
 
     return SizedBox(
-      height: 204,
+      height: 196,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 240),
         decoration: BoxDecoration(
-          color: baseFill.withValues(alpha: 0.94),
+          gradient: LinearGradient(
+            colors: [deepTop, deepBottom],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
           borderRadius: radius,
           border: Border.all(
             color: borderColor,
@@ -85,14 +92,14 @@ class _QuizStageDeckState extends State<QuizStageDeck>
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.30),
-              blurRadius: 18,
-              offset: const Offset(0, 8),
+              color: Colors.black.withValues(alpha: 0.38),
+              blurRadius: 22,
+              offset: const Offset(0, 10),
             ),
             if (widget.isPlaying || widget.isMania)
               BoxShadow(
-                color: t.accentPrimary.withValues(alpha: widget.isMania ? 0.24 : 0.12),
-                blurRadius: widget.isMania ? 24 : 16,
+                color: t.accentPrimary.withValues(alpha: widget.isMania ? 0.22 : 0.10),
+                blurRadius: widget.isMania ? 26 : 18,
               ),
           ],
         ),
@@ -101,19 +108,19 @@ class _QuizStageDeckState extends State<QuizStageDeck>
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // Живой сценический ореол за эквалайзером / обложкой
+              // Дышащее атмосферное свечение в глубине сцены
               AnimatedBuilder(
                 animation: _pulse,
                 builder: (_, __) {
                   final glowAlpha = widget.isPlaying
-                      ? (widget.isMania ? 0.24 : 0.14) + _pulse.value * 0.08
-                      : 0.06;
+                      ? (widget.isMania ? 0.22 : 0.13) + _pulse.value * 0.06
+                      : 0.05;
                   return IgnorePointer(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: RadialGradient(
-                          center: const Alignment(0, 0.1),
-                          radius: 0.95,
+                          center: const Alignment(0, 0.15),
+                          radius: 0.92,
                           colors: [
                             (widget.revealed
                                     ? (widget.lastAnswerCorrect ? t.success : t.danger)
@@ -128,15 +135,14 @@ class _QuizStageDeckState extends State<QuizStageDeck>
                 },
               ),
 
-              // Размытая обложка внутри сцены при раскрытии ответа
               if (widget.revealed &&
                   widget.track.coverUrl != null &&
                   widget.track.coverUrl!.isNotEmpty)
                 IgnorePointer(
                   child: Opacity(
-                    opacity: 0.16,
+                    opacity: 0.20,
                     child: ImageFiltered(
-                      imageFilter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                      imageFilter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
                       child: Image.network(
                         widget.track.coverUrl!,
                         fit: BoxFit.cover,
@@ -147,13 +153,12 @@ class _QuizStageDeckState extends State<QuizStageDeck>
                   ),
                 ),
 
-              // Основной слой: верхняя статус-строка + эквалайзер / карточка ответа
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
                 child: Column(
                   children: [
                     _topDeckHeader(t),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 4),
                     Expanded(
                       child: Center(
                         child: AnimatedSwitcher(
@@ -183,13 +188,12 @@ class _QuizStageDeckState extends State<QuizStageDeck>
                 ),
               ),
 
-              // Бесшовная светящаяся полоса прогресса по нижнему краю сцены
               Positioned(
                 left: 0,
                 right: 0,
                 bottom: 0,
                 child: Container(
-                  height: 4,
+                  height: 3.5,
                   color: Colors.white.withValues(alpha: 0.08),
                   alignment: Alignment.centerLeft,
                   child: FractionallySizedBox(
@@ -231,7 +235,7 @@ class _QuizStageDeckState extends State<QuizStageDeck>
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: dotColor.withValues(
-                alpha: widget.isPlaying ? (0.45 + _pulse.value * 0.55) : 0.9,
+                alpha: widget.isPlaying ? (0.5 + _pulse.value * 0.5) : 0.9,
               ),
               boxShadow: widget.isPlaying
                   ? [BoxShadow(color: dotColor.withValues(alpha: 0.65), blurRadius: 8)]
@@ -239,27 +243,46 @@ class _QuizStageDeckState extends State<QuizStageDeck>
             ),
           ),
         ),
-        const SizedBox(width: 7),
+        const SizedBox(width: 8),
         Expanded(
           child: Text(
             widget.statusLabel,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: t.textPrimary.withValues(alpha: 0.88),
+              color: t.textPrimary.withValues(alpha: 0.90),
               fontSize: 12,
               fontWeight: FontWeight.w700,
-              letterSpacing: 0.2,
+              letterSpacing: 0.3,
             ),
           ),
         ),
+        if (widget.isChorusStart) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+            decoration: BoxDecoration(
+              color: t.warning.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(7),
+              border: Border.all(color: t.warning.withValues(alpha: 0.45), width: 1.0),
+            ),
+            child: Text(
+              'ПРИПЕВ',
+              style: TextStyle(
+                color: t.warning,
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+        ],
         if (widget.modePill.isNotEmpty) ...[
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
             decoration: BoxDecoration(
               color: (widget.isMania ? t.accentPrimary : Colors.white)
-                  .withValues(alpha: widget.isMania ? 0.20 : 0.07),
-              borderRadius: BorderRadius.circular(8),
+                  .withValues(alpha: widget.isMania ? 0.22 : 0.06),
+              borderRadius: BorderRadius.circular(7),
               border: Border.all(
                 color: widget.isMania
                     ? t.accentPrimary.withValues(alpha: 0.7)
@@ -283,7 +306,7 @@ class _QuizStageDeckState extends State<QuizStageDeck>
             widget.timeBadge,
             style: TextStyle(
               color: t.accentPrimary,
-              fontSize: 11.5,
+              fontSize: 12,
               fontWeight: FontWeight.w800,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),

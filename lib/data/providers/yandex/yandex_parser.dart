@@ -1,3 +1,4 @@
+import '../../models/artist_cleaner.dart';
 import '../../models/playlist_model.dart';
 import '../../models/track_model.dart';
 
@@ -51,26 +52,43 @@ class YandexParser {
   static TrackModel? parseTrack(Map<String, dynamic> raw) {
     if (raw['available'] == false) return null;
     final id = raw['id']?.toString();
-    final title = (raw['title'] as String? ?? '').trim();
-    if (id == null || id.isEmpty || title.isEmpty) return null;
+    final rawTitle = (raw['title'] as String? ?? '').trim();
+    if (id == null || id.isEmpty || rawTitle.isEmpty) return null;
 
     final artistsRaw = raw['artists'] as List<dynamic>? ?? const [];
-    final artistNames = artistsRaw
+    final nonVarious = artistsRaw
+        .whereType<Map<String, dynamic>>()
+        .where((a) => a['various'] != true)
+        .map((a) => (a['name'] as String? ?? '').trim())
+        .where((n) => n.isNotEmpty && !ArtistCleaner.isGenericCompilationArtist(n))
+        .toList();
+    final allNames = artistsRaw
         .whereType<Map<String, dynamic>>()
         .map((a) => (a['name'] as String? ?? '').trim())
         .where((n) => n.isNotEmpty)
         .toList();
+
     final albums = raw['albums'] as List<dynamic>? ?? const [];
     final firstAlbum = albums.whereType<Map<String, dynamic>>().firstOrNull;
+    final albumTitle = (firstAlbum?['title'] as String? ?? '').trim();
     final coverUri = (raw['coverUri'] as String?) ??
         (raw['ogImage'] as String?) ??
         (firstAlbum?['coverUri'] as String?);
 
+    final resolved = ArtistCleaner.normalizeTrackMeta(
+      rawTitle: rawTitle,
+      albumTitle: albumTitle,
+      artistCandidates: [
+        if (nonVarious.isNotEmpty) nonVarious.join(', '),
+        if (allNames.isNotEmpty) allNames.join(', '),
+      ],
+    );
+
     return TrackModel(
       id: id,
-      title: title,
-      artist: artistNames.isEmpty ? 'Неизвестный артист' : artistNames.join(', '),
-      album: (firstAlbum?['title'] as String? ?? '').trim(),
+      title: resolved.title,
+      artist: resolved.artist,
+      album: albumTitle,
       coverUrl: normalizeCover(coverUri),
       durationMs: (raw['durationMs'] as num?)?.toInt() ?? 0,
       source: MusicSource.yandex,

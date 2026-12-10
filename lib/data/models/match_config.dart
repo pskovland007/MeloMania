@@ -56,6 +56,7 @@ class MatchConfig {
     required this.trackLimit,
     required this.timeLimitSeconds,
     required this.answerStyle,
+    this.startFromChorus = false,
     this.isRandomTheme = false,
     this.isMistakesMode = false,
     this.isRouletteSource = false,
@@ -68,9 +69,12 @@ class MatchConfig {
   final int trackLimit; // 0 = бесконечно
   final int timeLimitSeconds;
   final AnswerStyle answerStyle;
+  final bool startFromChorus;
   final bool isRandomTheme;
   final bool isMistakesMode;
   final bool isRouletteSource;
+
+  bool get effectiveStartFromChorus => startFromChorus || clipMode.isFlash;
 
   bool get usesRoulettePool => format == GameFormat.roulette || isRouletteSource;
 
@@ -87,13 +91,18 @@ class MatchConfig {
   }
 
   String get rulesBadge {
-    if (isMistakesMode) return 'Работа над ошибками • ${clipMode.title}';
+    if (isMistakesMode) {
+      return 'Работа над ошибками • ${clipMode.title}${effectiveStartFromChorus ? ' • Припев' : ''}';
+    }
     final parts = <String>[
       if (isRouletteSource && format != GameFormat.roulette) 'Рулетка',
       format.title,
     ];
     if (format != GameFormat.blitz && format != GameFormat.survival) {
       parts.add(clipMode.title);
+    }
+    if (effectiveStartFromChorus && !clipMode.isChorus) {
+      parts.add('Припев');
     }
     if (isTimed) {
       parts.add('${timeLimitSeconds ~/ 60} мин');

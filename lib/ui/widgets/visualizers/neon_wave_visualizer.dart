@@ -19,21 +19,36 @@ class NeonWaveVisualizer extends StatefulWidget {
 }
 
 class _NeonWaveVisualizerState extends State<NeonWaveVisualizer>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
+    with TickerProviderStateMixin {
+  late final AnimationController _flow;
+  late final AnimationController _energy;
 
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(
+    _flow = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2400),
+      duration: const Duration(milliseconds: 4200),
     )..repeat();
+    _energy = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 480),
+      value: widget.isPlaying ? 1.0 : 0.0,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant NeonWaveVisualizer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isPlaying != oldWidget.isPlaying) {
+      widget.isPlaying ? _energy.forward() : _energy.reverse();
+    }
   }
 
   @override
   void dispose() {
-    _ctrl.dispose();
+    _flow.dispose();
+    _energy.dispose();
     super.dispose();
   }
 
@@ -41,14 +56,14 @@ class _NeonWaveVisualizerState extends State<NeonWaveVisualizer>
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
     return AnimatedBuilder(
-      animation: _ctrl,
+      animation: Listenable.merge([_flow, _energy]),
       builder: (_, __) => CustomPaint(
-        size: const Size(double.infinity, 118),
-        painter: _NeonOscilloscopePainter(
-          phase: _ctrl.value * 2 * pi,
+        size: const Size(double.infinity, 122),
+        painter: _NeonSilkPainter(
+          phase: _flow.value * 2 * pi,
+          energy: Curves.easeInOutCubic.transform(_energy.value),
           primary: t.accentPrimary,
           secondary: t.accentSecondary,
-          isPlaying: widget.isPlaying,
           isMania: widget.isMania,
           fullAnimations: widget.fullAnimations,
         ),
@@ -57,101 +72,83 @@ class _NeonWaveVisualizerState extends State<NeonWaveVisualizer>
   }
 }
 
-class _NeonOscilloscopePainter extends CustomPainter {
-  _NeonOscilloscopePainter({
+class _NeonSilkPainter extends CustomPainter {
+  _NeonSilkPainter({
     required this.phase,
+    required this.energy,
     required this.primary,
     required this.secondary,
-    required this.isPlaying,
     required this.isMania,
     required this.fullAnimations,
   });
 
   final double phase;
+  final double energy;
   final Color primary;
   final Color secondary;
-  final bool isPlaying;
   final bool isMania;
   final bool fullAnimations;
 
   @override
   void paint(Canvas canvas, Size size) {
     final cy = size.height * 0.52;
+    final amp = size.height * (fullAnimations ? 0.34 : 0.24) * (0.04 + 0.96 * energy);
 
-    // Тонкая фоновая сетка осциллографа
-    final gridPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.05)
-      ..strokeWidth = 1.0;
-    for (var y = size.height * 0.2; y < size.height; y += size.height * 0.2) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
-    }
-
-    final ampScale = isPlaying
-        ? (isMania ? 0.42 : (fullAnimations ? 0.36 : 0.24))
-        : 0.06;
-
-    _drawWave(
+    _drawArc(
       canvas,
       size,
       cy: cy,
       color: secondary,
-      amp: size.height * ampScale * 0.85,
-      freq: 2.6,
-      phaseShift: -phase * 1.4 + 1.1,
+      amp: amp * 0.85,
+      freq: 1.9,
+      shift: -phase * 1.0 + 1.0,
       strokeWidth: 2.0,
-      glowAlpha: isPlaying ? 0.30 : 0.10,
     );
-
-    _drawWave(
+    _drawArc(
       canvas,
       size,
       cy: cy,
       color: primary,
-      amp: size.height * ampScale,
-      freq: 3.4,
-      phaseShift: phase * 2.0,
+      amp: amp * 1.05,
+      freq: 2.4,
+      shift: phase * 1.0,
       strokeWidth: 2.6,
-      glowAlpha: isPlaying ? 0.44 : 0.14,
     );
-
-    // Третья тонкая гармоника при игре
-    if (isPlaying && fullAnimations) {
-      _drawWave(
+    if (fullAnimations) {
+      _drawArc(
         canvas,
         size,
         cy: cy,
         color: isMania ? const Color(0xFFFFD166) : Colors.white,
-        amp: size.height * ampScale * 0.48,
-        freq: 5.5,
-        phaseShift: phase * 3.0 + 0.5,
-        strokeWidth: 1.3,
-        glowAlpha: 0.22,
+        amp: amp * 0.48,
+        freq: 3.3,
+        shift: phase * 2.0 + 0.5,
+        strokeWidth: 1.2,
       );
     }
   }
 
-  void _drawWave(
+  void _drawArc(
     Canvas canvas,
     Size size, {
     required double cy,
     required Color color,
     required double amp,
     required double freq,
-    required double phaseShift,
+    required double shift,
     required double strokeWidth,
-    required double glowAlpha,
   }) {
     final path = Path();
-    const steps = 90;
+    const steps = 88;
     for (var i = 0; i <= steps; i++) {
       final t = i / steps;
       final x = t * size.width;
-      final window = sin(t * pi); // плавное затухание по краям
+      final env = pow(sin(t * pi), 1.55).toDouble();
       final y = cy +
-          (sin(t * pi * 2 * freq + phaseShift) * 0.72 +
-                  sin(t * pi * 2 * (freq * 1.7) - phaseShift * 0.6) * 0.28) *
+          (sin(t * pi * 2 * freq + shift) * 0.72 +
+                  sin(t * pi * 2 * (freq * 1.45) - shift * 0.65) * 0.28) *
               amp *
-              window;
+              env;
       if (i == 0) {
         path.moveTo(x, y);
       } else {
@@ -161,20 +158,20 @@ class _NeonOscilloscopePainter extends CustomPainter {
 
     final glow = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth + 5
+      ..strokeWidth = strokeWidth + 6
       ..strokeCap = StrokeCap.round
-      ..color = color.withValues(alpha: glowAlpha)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
+      ..color = color.withValues(alpha: 0.12 + 0.30 * energy)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9);
     canvas.drawPath(path, glow);
 
     final core = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round
-      ..color = color.withValues(alpha: isPlaying ? 0.96 : 0.5);
+      ..color = color.withValues(alpha: 0.42 + 0.56 * energy);
     canvas.drawPath(path, core);
   }
 
   @override
-  bool shouldRepaint(covariant _NeonOscilloscopePainter old) => true;
+  bool shouldRepaint(covariant _NeonSilkPainter old) => true;
 }

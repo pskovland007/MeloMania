@@ -48,6 +48,8 @@ class QuizRoundLoader {
     required void Function(int elapsedMs) onBlitzElapsed,
     required void Function() onBlitzEnded,
   }) async {
+    final fromChorus = config.effectiveStartFromChorus;
+
     for (var fail = 0; fail < 8 && !isCancelled(); fail++) {
       final target = await queue.next();
       if (isCancelled() || target == null) break;
@@ -77,6 +79,7 @@ class QuizRoundLoader {
               startMs: silenceSkipper.computeBlitzStartMs(
                 target,
                 skipIntroSilence: settings.skipIntroSilence,
+                startFromChorus: fromChorus,
               ),
               volume: settings.musicVolume,
               onElapsed: onBlitzElapsed,
@@ -88,6 +91,7 @@ class QuizRoundLoader {
                 target,
                 activeMode,
                 skipIntroSilence: settings.skipIntroSilence,
+                startFromChorus: fromChorus,
               ),
               durationMs: activeMode.clipDurationMs,
               volume: settings.musicVolume,

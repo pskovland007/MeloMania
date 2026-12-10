@@ -42,6 +42,7 @@ class SettingsStore extends ChangeNotifier {
   bool lastIsParty = false;
   String lastSoloFormat = 'classic';
   String lastClipMode = 'intro3s';
+  bool lastStartFromChorus = false;
   String lastPartyMode = 'singleDevice';
   bool lastPartyBlitz = false;
   String lastEndCondition = 'byTracks';
@@ -107,6 +108,8 @@ class SettingsStore extends ChangeNotifier {
             : (lastPartyMode == 'singleDevice' ? 'duel' : 'teams'));
     lastSoloFormat = _prefs?.getString('last_solo_format') ?? 'classic';
     lastClipMode = _prefs?.getString('last_clip_mode') ?? 'intro3s';
+    lastStartFromChorus = _prefs?.getBool('last_start_from_chorus') ??
+        (lastClipMode == 'chorus' || lastClipMode == 'flashChorus');
     lastPartyBlitz = _prefs?.getBool('last_party_blitz') ?? false;
     lastEndCondition = _prefs?.getString('last_end_condition') ?? 'byTracks';
     lastTimeLimitSeconds = (_prefs?.getInt('last_time_limit_sec') ?? 180).clamp(60, 600);
@@ -121,6 +124,7 @@ class SettingsStore extends ChangeNotifier {
     required bool isParty,
     required String soloFormat,
     required String clipMode,
+    required bool startFromChorus,
     required String partyMode,
     required bool partyBlitz,
     required String endCondition,
@@ -134,6 +138,7 @@ class SettingsStore extends ChangeNotifier {
     lastIsParty = isParty;
     lastSoloFormat = soloFormat;
     lastClipMode = clipMode;
+    lastStartFromChorus = startFromChorus;
     lastPartyMode = partyMode;
     lastPartyBlitz = partyBlitz;
     lastEndCondition = endCondition;
@@ -147,6 +152,7 @@ class SettingsStore extends ChangeNotifier {
     await _prefs?.setBool('last_is_party', lastIsParty);
     await _prefs?.setString('last_solo_format', lastSoloFormat);
     await _prefs?.setString('last_clip_mode', lastClipMode);
+    await _prefs?.setBool('last_start_from_chorus', lastStartFromChorus);
     await _prefs?.setString('last_party_mode', lastPartyMode);
     await _prefs?.setBool('last_party_blitz', lastPartyBlitz);
     await _prefs?.setString('last_end_condition', lastEndCondition);

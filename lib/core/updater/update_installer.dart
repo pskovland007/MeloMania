@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
@@ -38,7 +37,8 @@ class UpdateInstaller {
     if (Platform.isAndroid) {
       await _installAndroidApk(targetPath);
     } else if (Platform.isWindows) {
-      await _installWindowsZip(targetPath, tempDir.path);
+      await _validateZipFile(targetPath);
+      await _installWindowsZip(targetPath, tempDir.path, release.version);
     }
   }
 
@@ -76,6 +76,28 @@ class UpdateInstaller {
     }
   }
 
+  Future<void> _validateZipFile(String zipPath) async {
+    final file = File(zipPath);
+    if (!await file.exists()) {
+      throw StateError('Скачанный архив обновления не найден.');
+    }
+    final size = await file.length();
+    if (size < 512 * 1024) {
+      throw StateError(
+        'Архив обновления повреждён или скачан не полностью ($size байт).',
+      );
+    }
+    final raf = await file.open();
+    try {
+      final header = await raf.read(2);
+      if (header.length < 2 || header[0] != 0x50 || header[1] != 0x4B) {
+        throw StateError('Скачанный файл не является корректным ZIP-архивом.');
+      }
+    } finally {
+      await raf.close();
+    }
+  }
+
   Future<void> _installAndroidApk(String apkPath) async {
     final result = await OpenFilex.open(
       apkPath,
@@ -90,53 +112,55 @@ class UpdateInstaller {
     }
   }
 
-  String _encodeUtf16LeBase64(String command) {
-    final units = command.codeUnits;
-    final bytes = Uint8List(units.length * 2);
-    for (var i = 0; i < units.length; i++) {
-      bytes[i * 2] = units[i] & 0xFF;
-      bytes[i * 2 + 1] = (units[i] >> 8) & 0xFF;
-    }
-    return base64Encode(bytes);
-  }
-
-  Future<void> _installWindowsZip(String zipPath, String tempRoot) async {
-    final appDir = File(Platform.resolvedExecutable).parent.path;
+  Future<void> _installWindowsZip(
+    String zipPath,
+    String tempRoot,
+    String newVersion,
+  ) async {
+    final exeFile = File(Platform.resolvedExecutable);
+    final appDir = exeFile.parent.path;
+    final exeName = exeFile.uri.pathSegments.isNotEmpty
+        ? exeFile.uri.pathSegments.last
+        : AppConfig.windowsExeName;
     final sep = Platform.pathSeparator;
+
     final extractDir = '$tempRoot${sep}melomania_update_extract';
     final cfgPath = '$tempRoot${sep}melomania_update_cfg.txt';
     final psPath = '$tempRoot${sep}melomania_updater.ps1';
-    final vbsPath = '$tempRoot${sep}melomania_updater.vbs';
     final logPath = '$tempRoot${sep}melomania_updater.log';
 
-    // Line-based UTF-8 config works identically on PowerShell 2.0 (Win7) through 7.x (Win11)
+    // Удаляем хвосты старого VBS-лаунчера, если остались от прошлых версий
+    try {
+      final oldVbs = File('$tempRoot${sep}melomania_updater.vbs');
+      if (await oldVbs.exists()) await oldVbs.delete();
+    } catch (_) {}
+
     final cfgLines = <String>[
       '$pid',
       zipPath,
       extractDir,
       appDir,
-      AppConfig.windowsExeName,
+      exeName,
       logPath,
-      vbsPath,
       psPath,
       cfgPath,
+      newVersion,
     ];
 
-    // Pure 7-bit ASCII PowerShell script — immune to Windows-1251/UTF-8 BOM issues
     const psScript = r'''
 param([string]$CfgPath)
-$ErrorActionPreference = 'Continue'
+$ErrorActionPreference = 'Stop'
 
 $lines = [System.IO.File]::ReadAllLines($CfgPath, [System.Text.Encoding]::UTF8)
-$targetPid = [int]$lines[0]
-$zipPath = $lines[1]
+$targetPid  = [int]$lines[0]
+$zipPath    = $lines[1]
 $extractDir = $lines[2]
-$appDir = $lines[3]
-$exeName = $lines[4]
-$logFile = $lines[5]
-$vbsPath = $lines[6]
-$psPath = $lines[7]
-$cfgSelf = $lines[8]
+$appDir     = $lines[3]
+$exeName    = $lines[4]
+$logFile    = $lines[5]
+$psSelf     = $lines[6]
+$cfgSelf    = $lines[7]
+$newVersion = $lines[8]
 
 function Write-Log([string]$msg) {
   try {
@@ -145,100 +169,179 @@ function Write-Log([string]$msg) {
   } catch {}
 }
 
+function Show-UpdateError([string]$message) {
+  try {
+    Add-Type -AssemblyName System.Windows.Forms
+    [System.Windows.Forms.MessageBox]::Show(
+      "$message`r`n`r`nЛог обновления: $logFile",
+      "MeloMania — ошибка обновления",
+      [System.Windows.Forms.MessageBoxButtons]::OK,
+      [System.Windows.Forms.MessageBoxIcon]::Error
+    ) | Out-Null
+  } catch {}
+}
+
 try {
   if ([System.IO.File]::Exists($logFile)) { [System.IO.File]::Delete($logFile) }
 } catch {}
 
-Write-Log "Update start PID=$targetPid AppDir=$appDir"
+Write-Log "=== Update to v$newVersion started ==="
+Write-Log "PID=$targetPid AppDir=$appDir Exe=$exeName"
+Write-Log "ZipPath=$zipPath"
+
+$updateOk = $false
+$errorReason = ''
 
 try {
+  # 1. Ждём завершения процесса и при необходимости принудительно закрываем
   try {
     $proc = Get-Process -Id $targetPid -ErrorAction SilentlyContinue
     if ($proc) {
       if (-not $proc.WaitForExit(5000)) {
-        Write-Log "Process alive after 5s, forcing stop"
+        Write-Log "Process still alive after 5s, forcing termination"
         Stop-Process -Id $targetPid -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Milliseconds 700
       }
     }
   } catch {
-    Write-Log "Wait note: $_"
+    Write-Log "WaitForExit note: $_"
   }
 
-  Start-Sleep -Milliseconds 400
+  # 2. Ждём реального снятия блокировки с exe (до 12 сек)
+  $targetExePath = Join-Path $appDir $exeName
+  $unlocked = $false
+  for ($i = 0; $i -lt 24; $i++) {
+    if (-not [System.IO.File]::Exists($targetExePath)) {
+      $unlocked = $true
+      break
+    }
+    try {
+      $fs = [System.IO.File]::Open($targetExePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+      $fs.Close()
+      $unlocked = $true
+      break
+    } catch {
+      Start-Sleep -Milliseconds 500
+    }
+  }
+  Write-Log "Target exe unlocked=$unlocked"
+  if (-not $unlocked) {
+    throw "Файл $exeName остался заблокирован или нет прав на запись в папку $appDir."
+  }
 
+  # 3. Проверяем права на запись в папку приложения
+  $probeFile = Join-Path $appDir '.melomania_write_probe'
+  try {
+    [System.IO.File]::WriteAllText($probeFile, 'ok')
+    [System.IO.File]::Delete($probeFile)
+  } catch {
+    throw "Нет прав на запись в папку программы: $appDir"
+  }
+
+  # 4. Распаковка архива
   if (Test-Path -LiteralPath $extractDir) {
     Remove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue
   }
   New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
 
-  Write-Log "Extracting $zipPath"
+  Write-Log "Extracting ZIP..."
   try {
-    Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force -ErrorAction Stop
-  } catch {
-    Write-Log "Fallback to .NET ZipFile"
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $extractDir)
+  } catch {
+    Write-Log ".NET ZipFile fallback to Expand-Archive: $_"
+    Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force
   }
 
-  $srcRoot = $extractDir
-  $items = Get-ChildItem -LiteralPath $extractDir -Force
-  if ($items.Count -eq 1 -and $items[0].PSIsContainer) {
-    $srcRoot = $items[0].FullName
+  # 5. Рекурсивный поиск нового exe на любой глубине папок
+  $foundExe = Get-ChildItem -LiteralPath $extractDir -Filter $exeName -File -Recurse | Select-Object -First 1
+  if (-not $foundExe) {
+    $foundExe = Get-ChildItem -LiteralPath $extractDir -Filter '*.exe' -File -Recurse | Select-Object -First 1
+  }
+  if (-not $foundExe) {
+    throw "Внутри архива обновления не найден исполняемый файл $exeName."
   }
 
+  $srcRoot = $foundExe.DirectoryName
+  $srcExeLen = $foundExe.Length
+  Write-Log "Found new exe at $($foundExe.FullName) ($srcExeLen bytes)"
+
+  # 6. Копирование поверх папки приложения (robocopy + резервный Copy-Item)
   $srcClean = $srcRoot.TrimEnd('\')
   $dstClean = $appDir.TrimEnd('\')
-  Write-Log "Copying $srcClean -> $dstClean"
-  & robocopy $srcClean $dstClean /E /IS /IT /R:5 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+  Write-Log "Robocopy $srcClean -> $dstClean"
+  & robocopy $srcClean $dstClean /E /IS /IT /R:6 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
   $rc = $LASTEXITCODE
   Write-Log "Robocopy exit code: $rc"
+
   if ($rc -ge 8) {
-    Write-Log "Robocopy failed, trying Copy-Item fallback"
-    Copy-Item -Path (Join-Path $srcClean '*') -Destination $dstClean -Recurse -Force -ErrorAction SilentlyContinue
+    Write-Log "Robocopy error $rc, trying Copy-Item fallback"
+    Get-ChildItem -LiteralPath $srcClean -Force | ForEach-Object {
+      Copy-Item -LiteralPath $_.FullName -Destination $dstClean -Recurse -Force
+    }
   }
 
-  Remove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue
-  Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
-  Write-Log "Update copy finished"
-} catch {
-  Write-Log "Update error: $_"
-} finally {
-  $exePath = Join-Path $appDir $exeName
-  Write-Log "Relaunching $exePath"
-  try {
-    if (Test-Path -LiteralPath $exePath) {
-      Start-Process -FilePath $exePath -WorkingDirectory $appDir
-    }
-  } catch {
-    Write-Log "Relaunch error: $_"
+  # 7. Сверка обновлённого exe после копирования
+  $updatedExe = Get-Item -LiteralPath $targetExePath -ErrorAction Stop
+  Write-Log "After copy exe size=$($updatedExe.Length) (expected=$srcExeLen)"
+  if ($updatedExe.Length -ne $srcExeLen) {
+    throw "Размер $exeName после копирования не совпал с архивом ($($updatedExe.Length) vs $srcExeLen)."
   }
-  Start-Sleep -Milliseconds 500
-  Remove-Item -LiteralPath $vbsPath -Force -ErrorAction SilentlyContinue
-  Remove-Item -LiteralPath $cfgSelf -Force -ErrorAction SilentlyContinue
-  Remove-Item -LiteralPath $psPath -Force -ErrorAction SilentlyContinue
+
+  $updateOk = $true
+  Write-Log "Update copy verified OK!"
+} catch {
+  $errorReason = "$_"
+  Write-Log "FATAL ERROR: $errorReason"
+} finally {
+  Remove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue
+  if ($updateOk) {
+    Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+  }
 }
+
+if ($updateOk) {
+  $exePath = Join-Path $appDir $exeName
+  Write-Log "Launching updated $exePath"
+  Start-Process -FilePath $exePath -WorkingDirectory $appDir
+} else {
+  Show-UpdateError "Не удалось установить обновление v$newVersion.`r`nПричина: $errorReason"
+}
+
+Start-Sleep -Milliseconds 400
+Remove-Item -LiteralPath $cfgSelf -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $psSelf -Force -ErrorAction SilentlyContinue
 ''';
 
-    String escPs(String s) => s.replaceAll("'", "''");
-    final psInvoke = "& '${escPs(psPath)}' -CfgPath '${escPs(cfgPath)}'";
-    final encodedCmd = _encodeUtf16LeBase64(psInvoke);
-
-    // Pure 7-bit ASCII VBS launcher — never mangles Cyrillic usernames or paths
-    final vbsScript = [
-      'Set shell = CreateObject("WScript.Shell")',
-      'cmd = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand $encodedCmd"',
-      'shell.Run cmd, 0, False',
-    ].join('\r\n');
-
+    // UTF-8 config без BOM (читается явно как UTF8)
     await File(cfgPath).writeAsString(cfgLines.join('\n'), encoding: utf8, flush: true);
-    await File(psPath).writeAsString(psScript.trimLeft(), encoding: ascii, flush: true);
-    await File(vbsPath).writeAsString(vbsScript, encoding: ascii, flush: true);
 
-    AppLogger.instance.info('UPDATER', 'Запуск тихого Unicode-safe обновления Windows...');
+    // UTF-8 С BOM для PowerShell 5.1 (гарантирует правильную кириллицу в тексте и путях на Win7/10/11)
+    final psBytes = <int>[
+      0xEF,
+      0xBB,
+      0xBF,
+      ...utf8.encode(psScript.trimLeft().replaceAll('\n', '\r\n')),
+    ];
+    await File(psPath).writeAsBytes(psBytes, flush: true);
+
+    AppLogger.instance.info(
+      'UPDATER',
+      'Запуск обновления Windows v$newVersion (direct powershell.exe)...',
+    );
     await Process.start(
-      'wscript.exe',
-      ['//B', '//Nologo', vbsPath],
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-WindowStyle',
+        'Hidden',
+        '-File',
+        psPath,
+        '-CfgPath',
+        cfgPath,
+      ],
       mode: ProcessStartMode.detached,
     );
     exit(0);

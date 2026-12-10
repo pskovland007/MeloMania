@@ -35,12 +35,13 @@ class QuizOptionsGrid extends StatelessWidget {
     final isWide = MediaQuery.sizeOf(context).width >= 640;
     if (isWide) {
       return GridView.builder(
+        padding: const EdgeInsets.only(top: 4, bottom: 8),
         itemCount: question.options.length,
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2,
-          crossAxisSpacing: 10,
-          mainAxisSpacing: 10,
-          childAspectRatio: 3.0,
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+          mainAxisExtent: largeFont ? 112 : 98,
         ),
         itemBuilder: (_, i) => AnswerButton(
           index: i,
@@ -55,16 +56,20 @@ class QuizOptionsGrid extends StatelessWidget {
     }
 
     return ListView.separated(
+      padding: const EdgeInsets.only(top: 2, bottom: 8),
       itemCount: question.options.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 8),
-      itemBuilder: (_, i) => AnswerButton(
-        index: i,
-        track: question.options[i],
-        state: _stateFor(i),
-        largeFont: largeFont,
-        showCover: showCovers,
-        answerStyle: answerStyle,
-        onTap: revealed ? null : () => onSelect(i),
+      separatorBuilder: (_, __) => const SizedBox(height: 9),
+      itemBuilder: (_, i) => SizedBox(
+        height: largeFont ? 90 : 80,
+        child: AnswerButton(
+          index: i,
+          track: question.options[i],
+          state: _stateFor(i),
+          largeFont: largeFont,
+          showCover: showCovers,
+          answerStyle: answerStyle,
+          onTap: revealed ? null : () => onSelect(i),
+        ),
       ),
     );
   }

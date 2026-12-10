@@ -442,15 +442,17 @@ class PartyController extends ChangeNotifier {
     final url = _currentTrackUrl;
     if (q == null || url == null || _disposed) return;
 
-    final startMs = config.clipMode.isChorus || config.clipMode.isFlash
+    final startMs = config.clipMode.isFlash
         ? _silenceSkipper.computeStartMs(
             q.targetTrack,
             config.clipMode,
             skipIntroSilence: settings.skipIntroSilence,
+            startFromChorus: true,
           )
         : _silenceSkipper.computeBlitzStartMs(
             q.targetTrack,
             skipIntroSilence: settings.skipIntroSilence,
+            startFromChorus: config.effectiveStartFromChorus,
           );
 
     final maxMs = isArena ? _arenaRoundMs : _buzzTrackMs;

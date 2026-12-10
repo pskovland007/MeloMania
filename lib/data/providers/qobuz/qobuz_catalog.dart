@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../../../core/logger/app_logger.dart';
+import '../../models/artist_cleaner.dart';
 import '../../models/playlist_model.dart';
 import '../../models/track_model.dart';
 import 'qobuz_auth.dart';
@@ -242,22 +243,31 @@ class QobuzCatalog {
   TrackModel? _parseTrack(Map<String, dynamic> raw) {
     if (raw['streamable'] == false) return null;
     final id = raw['id']?.toString();
-    final title = (raw['title'] as String? ?? '').trim();
-    if (id == null || id.isEmpty || title.isEmpty) return null;
+    final rawTitle = (raw['title'] as String? ?? '').trim();
+    if (id == null || id.isEmpty || rawTitle.isEmpty) return null;
 
     final performer = raw['performer'] as Map<String, dynamic>?;
+    final performersStr = raw['performers'] as String?;
     final album = raw['album'] as Map<String, dynamic>?;
     final albumArtist = album?['artist'] as Map<String, dynamic>?;
     final image = album?['image'] as Map<String, dynamic>?;
-    final artistName = (performer?['name'] as String?)?.trim() ??
-        (albumArtist?['name'] as String?)?.trim() ??
-        'Unknown Artist';
+    final albumTitle = (album?['title'] as String? ?? '').trim();
+
+    final resolved = ArtistCleaner.normalizeTrackMeta(
+      rawTitle: rawTitle,
+      albumTitle: albumTitle,
+      artistCandidates: [
+        performer?['name'] as String?,
+        ArtistCleaner.extractFromQobuzPerformers(performersStr),
+        albumArtist?['name'] as String?,
+      ],
+    );
 
     return TrackModel(
       id: id,
-      title: title,
-      artist: artistName,
-      album: (album?['title'] as String? ?? '').trim(),
+      title: resolved.title,
+      artist: resolved.artist,
+      album: albumTitle,
       coverUrl: (image?['large'] as String?) ?? (image?['small'] as String?),
       durationMs: ((raw['duration'] as num?)?.toInt() ?? 0) * 1000,
       source: MusicSource.qobuz,

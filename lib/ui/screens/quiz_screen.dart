@@ -278,6 +278,7 @@ class _QuizScreenState extends State<QuizScreen> {
           track: q.targetTrack,
           lastAnswerCorrect: _ctrl.lastAnswerCorrect ?? false,
           breakdown: _ctrl.stats.lastBreakdown,
+          isChorusStart: widget.config.effectiveStartFromChorus,
         ),
         const SizedBox(height: 10),
         QuizActionRow(controller: _ctrl),

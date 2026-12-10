@@ -106,7 +106,7 @@ class WizardStep2Mode extends StatelessWidget {
           _WizardChoiceCard(
             icon: Icons.music_note_rounded,
             title: 'Классика',
-            subtitle: 'Короткие отрывки 1–5 сек, Припев или Флэш 1.5с + дослушивание',
+            subtitle: 'Короткие отрывки 1–8 сек с начала или с припева + дослушивание',
             accent: const Color(0xFF38BDF8),
             selected: soloFormat == GameFormat.classic,
             onTap: () => onSelectSolo(GameFormat.classic),
@@ -215,10 +215,12 @@ class WizardStep3Duration extends StatelessWidget {
     required this.soloFormat,
     required this.partyBlitz,
     required this.clipMode,
+    required this.startFromChorus,
     required this.endCondition,
     required this.trackLimit,
     required this.timeLimitSeconds,
     required this.onClipModeChanged,
+    required this.onStartFromChorusChanged,
     required this.onEndConditionChanged,
     required this.onTrackLimitChanged,
     required this.onTimeLimitChanged,
@@ -229,10 +231,12 @@ class WizardStep3Duration extends StatelessWidget {
   final GameFormat soloFormat;
   final bool partyBlitz;
   final QuizMode clipMode;
+  final bool startFromChorus;
   final MatchEndCondition endCondition;
   final int trackLimit;
   final int timeLimitSeconds;
   final ValueChanged<QuizMode> onClipModeChanged;
+  final ValueChanged<bool> onStartFromChorusChanged;
   final ValueChanged<MatchEndCondition> onEndConditionChanged;
   final ValueChanged<int> onTrackLimitChanged;
   final ValueChanged<int> onTimeLimitChanged;
@@ -254,15 +258,51 @@ class WizardStep3Duration extends StatelessWidget {
       key: const ValueKey('step_3'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _stepHeading(t, 'Шаг 3 из 4', 'Длительность и количество треков'),
+        _stepHeading(t, 'Шаг 3 из 4', 'Отрывок, длительность и треки'),
         const SizedBox(height: 12),
+
+        // Явный выбор точки старта — доступен во ВСЕХ режимах!
+        _label(t, 'Откуда запускать трек'),
+        const SizedBox(height: 7),
+        Row(
+          children: [
+            Expanded(
+              child: _StartPointCard(
+                icon: Icons.play_arrow_rounded,
+                title: 'С начала',
+                subtitle: 'Узнай с первых нот',
+                selected: !startFromChorus && !clipMode.isFlash,
+                accent: t.accentPrimary,
+                tokens: t,
+                onTap: () {
+                  onStartFromChorusChanged(false);
+                  if (clipMode.isFlash) onClipModeChanged(QuizMode.intro3s);
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _StartPointCard(
+                icon: Icons.local_fire_department_rounded,
+                title: 'Припев',
+                subtitle: 'Середина трека',
+                selected: startFromChorus || clipMode.isFlash,
+                accent: t.warning,
+                tokens: t,
+                onTap: () => onStartFromChorusChanged(true),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 13),
+
         if (_isSurvival)
           _infoBox(
             t,
             icon: Icons.favorite_rounded,
             color: t.danger,
             title: 'Бесконечный забег • 3 жизни',
-            subtitle: 'Отрывок автоматически ускоряется: 5 сек → 3 сек → 1 сек по мере роста серии.',
+            subtitle: 'Отрывок автоматически ускоряется: 5 сек → 3 сек → 1 сек.',
           )
         else ...[
           if (_isSolo && soloFormat != GameFormat.blitz) ...[
@@ -272,34 +312,20 @@ class WizardStep3Duration extends StatelessWidget {
               spacing: 7,
               runSpacing: 7,
               children: QuizMode.values.map((m) {
+                final chipLabel = m == QuizMode.chorus ? '8 сек' : m.title;
                 return _SelectPill(
-                  label: m.title,
+                  label: chipLabel,
                   sub: m.subtitle,
                   selected: clipMode == m,
                   tokens: t,
-                  onTap: () => onClipModeChanged(m),
+                  onTap: () {
+                    onClipModeChanged(m);
+                    if (m.isFlash) onStartFromChorusChanged(true);
+                  },
                 );
               }).toList(),
             ),
-            const SizedBox(height: 14),
-          ] else if (!_isSolo) ...[
-            _label(t, 'Откуда играет трек'),
-            const SizedBox(height: 7),
-            Wrap(
-              spacing: 7,
-              runSpacing: 7,
-              children: const [QuizMode.intro3s, QuizMode.chorus, QuizMode.flashChorus].map((m) {
-                final isSelected = clipMode == m ||
-                    (m == QuizMode.intro3s && !clipMode.isChorus && !clipMode.isFlash);
-                return _SelectPill(
-                  label: m == QuizMode.intro3s ? 'С начала' : m.title,
-                  selected: isSelected,
-                  tokens: t,
-                  onTap: () => onClipModeChanged(m),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 13),
           ],
           if (!isMistakes) ...[
             if (!_isForcedTimed) ...[
@@ -323,7 +349,7 @@ class WizardStep3Duration extends StatelessWidget {
                   );
                 }).toList(),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 13),
             ],
             if (showTimer) ...[
               _label(t, 'Общий таймер игры'),
@@ -421,7 +447,7 @@ class WizardStep4Answer extends StatelessWidget {
           _WizardChoiceCard(
             icon: Icons.grid_view_rounded,
             title: '4 варианта (Трек + певец)',
-            subtitle: 'Классические 4 кнопки с мини-обложками альбомов',
+            subtitle: 'Классические 4 карточки с крупными обложками альбомов',
             accent: const Color(0xFF38BDF8),
             selected: answerStyle == AnswerStyle.fourOptions,
             onTap: () => onAnswerStyleChanged(AnswerStyle.fourOptions),
@@ -480,6 +506,104 @@ class WizardStep4Answer extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+class _StartPointCard extends StatefulWidget {
+  const _StartPointCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.accent,
+    required this.tokens,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final Color accent;
+  final AppThemeTokens tokens;
+  final VoidCallback onTap;
+
+  @override
+  State<_StartPointCard> createState() => _StartPointCardState();
+}
+
+class _StartPointCardState extends State<_StartPointCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.tokens;
+    final fill = Color.alphaBlend(
+      widget.selected
+          ? widget.accent.withValues(alpha: 0.20)
+          : Colors.white.withValues(alpha: _hovered ? 0.06 : 0.03),
+      t.bgSecondary,
+    );
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: widget.selected
+                  ? widget.accent
+                  : (_hovered ? Colors.white.withValues(alpha: 0.26) : t.cardBorder),
+              width: widget.selected ? 1.5 : 1.0,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: widget.accent.withValues(alpha: widget.selected ? 0.24 : 0.14),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(widget.icon, color: widget.accent, size: 18),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: widget.selected ? widget.accent : t.textPrimary,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      widget.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: t.textSecondary, fontSize: 10.5),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

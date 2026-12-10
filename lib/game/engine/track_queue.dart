@@ -1,6 +1,7 @@
 import 'dart:math';
 import '../../core/logger/app_logger.dart';
 import '../../core/storage/mistakes_store.dart';
+import '../../data/models/artist_cleaner.dart';
 import '../../data/models/match_config.dart';
 import '../../data/models/playlist_model.dart';
 import '../../data/models/track_model.dart';
@@ -60,6 +61,15 @@ class TrackQueue {
     if (config.format == GameFormat.guessYear) {
       valid = valid.where((t) => t.hasValidYear).toList();
     }
+
+    // Отсеиваем треки с заглушкой сборника вместо артиста, если хватает нормальных
+    final withRealArtist = valid
+        .where((t) => !ArtistCleaner.isGenericCompilationArtist(t.artist))
+        .toList();
+    if (withRealArtist.length >= 6) {
+      valid = withRealArtist;
+    }
+
     if (valid.length < 4) return false;
 
     _pool
