@@ -41,7 +41,7 @@ class PartyController extends ChangeNotifier {
         totalSeconds: config.timeLimitSeconds,
         onTick: (sec) {
           if (!_disposed && sec > 0 && sec <= 10) _sfxPlayer.play(SfxType.tick);
-          _syncAndNotify();
+          notifyListeners();
         },
         onExpired: _onMatchExpired,
       );
@@ -55,11 +55,15 @@ class PartyController extends ChangeNotifier {
   static const int _arenaRoundMs = 18000;
   static const int _falseStartFreezeMs = 1500;
   static const int _errorPenalty = 50;
+  static const int _wsProgressThrottleMs = 400;
 
   final DuelConfig config;
   final PartyWifiServer server;
   final SettingsStore settings;
   final ProviderRegistry registry;
+
+  /// Изолированный прогресс для экрана ведущего — не вызывает перерисовку экрана и спам в WebSocket.
+  final ValueNotifier<double> progressNotifier = ValueNotifier<double>(0.0);
 
   final TrackQueue _queue;
   final ClipPlayer _clipPlayer;
@@ -88,8 +92,11 @@ class PartyController extends ChangeNotifier {
   Timer? _answerTimer;
   Timer? _freezeTicker;
   Timer? _nextRoundTimer;
+  DateTime _lastProgressBroadcast = DateTime.fromMillisecondsSinceEpoch(0);
   bool _disposed = false;
   bool _matchRecorded = false;
+  bool _resolvingAttempt = false;
+  bool _advancingRound = false;
 
   bool get isArena => config.isArenaMode;
   String get resolvedTitle => _queue.resolvedTitle;
@@ -112,7 +119,9 @@ class PartyController extends ChangeNotifier {
     return online > 0 ? online : server.teams.length;
   }
 
-  double get activeProgress {
+  double get activeProgress => progressNotifier.value;
+
+  double _computeActiveProgress() {
     if (isArena) {
       return (1.0 - (trackElapsedMs / _arenaRoundMs)).clamp(0.0, 1.0);
     }
@@ -137,7 +146,7 @@ class PartyController extends ChangeNotifier {
   }
 
   void handleBuzz(String teamId) {
-    if (_disposed || isPaused || isArena) return;
+    if (_disposed || isPaused || isArena || _resolvingAttempt) return;
     final team = server.findTeam(teamId);
     if (team == null) return;
 
@@ -157,7 +166,7 @@ class PartyController extends ChangeNotifier {
 
     activeResponderId = teamId;
     verbalAnswerShown = false;
-    _clipPlayer.pause();
+    unawaited(_clipPlayer.pause());
     _sfxPlayer.play(SfxType.buzzer);
 
     if (config.answerStyle == AnswerStyle.verbal) {
@@ -166,13 +175,14 @@ class PartyController extends ChangeNotifier {
     }
 
     answerRemainingMs = settings.duelAnswerSeconds * 1000;
+    progressNotifier.value = 1.0;
     _lastTickSec = settings.duelAnswerSeconds + 1;
     _setPhase(PartyPhase.answering);
     _startAnswerCountdown();
   }
 
   void handleAnswer(String teamId, int optionIndex) {
-    if (_disposed || isPaused) return;
+    if (_disposed || isPaused || _resolvingAttempt) return;
     final team = server.findTeam(teamId);
     final q = currentQuestion;
     if (team == null || q == null) return;
@@ -206,7 +216,7 @@ class PartyController extends ChangeNotifier {
   }
 
   void submitVerbalJudgment(bool guessed) {
-    if (phase != PartyPhase.verbalCheck || activeResponder == null) return;
+    if (phase != PartyPhase.verbalCheck || activeResponder == null || _resolvingAttempt) return;
     _resolveBuzzerAttempt(activeResponder!, isCorrect: guessed);
   }
 
@@ -214,7 +224,7 @@ class PartyController extends ChangeNotifier {
     if (phase != PartyPhase.listening && phase != PartyPhase.countdown) return;
     isPaused = !isPaused;
     if (isPaused) {
-      _clipPlayer.pause();
+      unawaited(_clipPlayer.pause());
       _matchTimer?.pause();
       _countdownTimer?.cancel();
     } else if (phase == PartyPhase.countdown) {
@@ -227,7 +237,7 @@ class PartyController extends ChangeNotifier {
   }
 
   void nextRoundNow() {
-    if (phase != PartyPhase.revealed) return;
+    if (phase != PartyPhase.revealed || _advancingRound) return;
     _nextRoundTimer?.cancel();
     _advanceOrFinish();
   }
@@ -235,11 +245,14 @@ class PartyController extends ChangeNotifier {
   void finishEarly() {
     _cancelAllTimers();
     _matchTimer?.pause();
-    _clipPlayer.stop();
+    unawaited(_clipPlayer.stop());
     _finishMatch();
   }
 
   void _resolveBuzzerAttempt(PartyTeam team, {required bool isCorrect}) {
+    if (_resolvingAttempt) return;
+    _resolvingAttempt = true;
+
     if (isCorrect) {
       final pts = ScoreCalculator.potentialBlitzPoints(trackElapsedMs);
       team.score += pts;
@@ -277,14 +290,16 @@ class PartyController extends ChangeNotifier {
       return;
     }
 
+    _resolvingAttempt = false;
     _setPhase(PartyPhase.listening);
     _resumeListening();
   }
 
   void _finalizeArenaRound() {
     final q = currentQuestion;
-    if (q == null || phase != PartyPhase.listening) return;
-    _clipPlayer.pause();
+    if (q == null || phase != PartyPhase.listening || _resolvingAttempt) return;
+    _resolvingAttempt = true;
+    unawaited(_clipPlayer.pause());
 
     PartyTeam? fastestWinner;
     var correctTeams = 0;
@@ -346,7 +361,10 @@ class PartyController extends ChangeNotifier {
   }
 
   Future<void> _advanceOrFinish() async {
+    if (_advancingRound || _disposed) return;
+    _advancingRound = true;
     await _clipPlayer.pause();
+    if (_disposed) return;
     final done = (_matchTimer?.isExpired ?? false) ||
         (!config.isTimed && config.trackLimit > 0 && completedRounds >= config.trackLimit);
     if (done) {
@@ -370,6 +388,7 @@ class PartyController extends ChangeNotifier {
 
   Future<void> _prepareNextRound() async {
     _cancelAllTimers();
+    _resolvingAttempt = false;
     for (final t in server.teams) {
       t.resetRoundFlags();
     }
@@ -377,6 +396,7 @@ class PartyController extends ChangeNotifier {
     outcomeMessage = '';
     verbalAnswerShown = false;
     trackElapsedMs = 0;
+    progressNotifier.value = isArena ? 1.0 : 0.0;
     _lastTickSec = 99;
     _setPhase(PartyPhase.loadingTrack);
 
@@ -406,6 +426,7 @@ class PartyController extends ChangeNotifier {
             : config.answerStyle,
       );
 
+      _advancingRound = false;
       countdownValue = 3;
       _setPhase(PartyPhase.countdown);
       _sfxPlayer.play(SfxType.tick);
@@ -413,6 +434,7 @@ class PartyController extends ChangeNotifier {
       return;
     }
 
+    _advancingRound = false;
     if (!_disposed) {
       errorMessage = 'Не удалось загрузить треки. Проверьте сеть или логи.';
       _setPhase(PartyPhase.error);
@@ -457,6 +479,7 @@ class PartyController extends ChangeNotifier {
 
     final maxMs = isArena ? _arenaRoundMs : _buzzTrackMs;
     _lastTickSec = 99;
+    progressNotifier.value = _computeActiveProgress();
     _setPhase(PartyPhase.listening);
 
     final ok = await _clipPlayer.playContinuous(
@@ -464,18 +487,7 @@ class PartyController extends ChangeNotifier {
       startMs: startMs,
       maxDurationMs: maxMs,
       volume: settings.musicVolume,
-      onElapsed: (ms) {
-        if (_disposed || phase != PartyPhase.listening) return;
-        trackElapsedMs = ms;
-        if (isArena) {
-          final remSec = ((_arenaRoundMs - ms) / 1000.0).ceil();
-          if (remSec > 0 && remSec <= 3 && remSec < _lastTickSec) {
-            _lastTickSec = remSec;
-            _sfxPlayer.play(SfxType.tick);
-          }
-        }
-        _syncAndNotify();
-      },
+      onElapsed: _onAudioElapsed,
       onEnded: _onListeningEnded,
     );
     if (_disposed) return;
@@ -494,13 +506,23 @@ class PartyController extends ChangeNotifier {
       remainingMs: maxMs - trackElapsedMs,
       baseElapsedMs: trackElapsedMs,
       volume: settings.musicVolume,
-      onElapsed: (ms) {
-        if (_disposed || phase != PartyPhase.listening) return;
-        trackElapsedMs = ms;
-        _syncAndNotify();
-      },
+      onElapsed: _onAudioElapsed,
       onEnded: _onListeningEnded,
     );
+  }
+
+  void _onAudioElapsed(int ms) {
+    if (_disposed || phase != PartyPhase.listening) return;
+    trackElapsedMs = ms;
+    progressNotifier.value = _computeActiveProgress();
+    if (isArena) {
+      final remSec = ((_arenaRoundMs - ms) / 1000.0).ceil();
+      if (remSec > 0 && remSec <= 3 && remSec < _lastTickSec) {
+        _lastTickSec = remSec;
+        _sfxPlayer.play(SfxType.tick);
+      }
+      _maybeBroadcastThrottledProgress();
+    }
   }
 
   void _onListeningEnded() {
@@ -523,6 +545,7 @@ class PartyController extends ChangeNotifier {
         return;
       }
       answerRemainingMs -= 100;
+      progressNotifier.value = _computeActiveProgress();
       final secLeft = (answerRemainingMs / 1000.0).ceil();
       if (secLeft > 0 && secLeft <= 3 && secLeft < _lastTickSec) {
         _lastTickSec = secLeft;
@@ -530,17 +553,18 @@ class PartyController extends ChangeNotifier {
       }
       if (answerRemainingMs <= 0) {
         answerRemainingMs = 0;
+        progressNotifier.value = 0.0;
         timer.cancel();
         _resolveBuzzerAttempt(activeResponder!, isCorrect: false);
       } else {
-        _syncAndNotify();
+        _maybeBroadcastThrottledProgress();
       }
     });
   }
 
   void _startFreezeTicker() {
     _freezeTicker?.cancel();
-    _freezeTicker = Timer.periodic(const Duration(milliseconds: 120), (timer) {
+    _freezeTicker = Timer.periodic(const Duration(milliseconds: 250), (timer) {
       if (_disposed) {
         timer.cancel();
         return;
@@ -553,12 +577,21 @@ class PartyController extends ChangeNotifier {
   void _onMatchExpired() {
     if (_disposed || phase == PartyPhase.finished) return;
     _cancelAllTimers();
-    _clipPlayer.stop();
+    unawaited(_clipPlayer.stop());
     _finishMatch();
   }
 
-  void _syncAndNotify() {
+  void _maybeBroadcastThrottledProgress() {
+    final now = DateTime.now();
+    if (now.difference(_lastProgressBroadcast).inMilliseconds < _wsProgressThrottleMs) {
+      return;
+    }
+    _broadcastStateOnly();
+  }
+
+  void _broadcastStateOnly() {
     if (_disposed) return;
+    _lastProgressBroadcast = DateTime.now();
     final q = currentQuestion;
     final sendOptions = (isArena && phase == PartyPhase.listening) ||
         (!isArena && phase == PartyPhase.answering);
@@ -577,6 +610,11 @@ class PartyController extends ChangeNotifier {
       'revealArtist': phase == PartyPhase.revealed ? (q?.targetTrack.artist ?? '') : '',
       'outcome': outcomeMessage,
     });
+  }
+
+  void _syncAndNotify() {
+    if (_disposed) return;
+    _broadcastStateOnly();
     notifyListeners();
   }
 
@@ -606,8 +644,9 @@ class PartyController extends ChangeNotifier {
     _cancelAllTimers();
     _matchTimer?.dispose();
     _preloader.clear();
-    _clipPlayer.dispose();
-    _sfxPlayer.dispose();
+    progressNotifier.dispose();
+    unawaited(_clipPlayer.dispose());
+    unawaited(_sfxPlayer.dispose());
     super.dispose();
   }
 }

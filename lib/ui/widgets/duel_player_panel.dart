@@ -117,11 +117,14 @@ class DuelPlayerPanel extends StatelessWidget {
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(6),
-            child: LinearProgressIndicator(
-              value: controller.answerProgress,
-              minHeight: 6,
-              color: controller.answerProgress > 0.35 ? accentColor : t.danger,
-              backgroundColor: t.cardBorder,
+            child: ValueListenableBuilder<double>(
+              valueListenable: controller.answerProgressNotifier,
+              builder: (_, p, __) => LinearProgressIndicator(
+                value: p,
+                minHeight: 6,
+                color: p > 0.35 ? accentColor : t.danger,
+                backgroundColor: t.cardBorder,
+              ),
             ),
           ),
           const SizedBox(height: 8),

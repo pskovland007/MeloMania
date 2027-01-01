@@ -66,6 +66,10 @@ class QuizController extends ChangeNotifier {
   final ProviderRegistry registry;
   final QuizStats stats = QuizStats(initialLives: 3);
 
+  /// Изолированные нотификаторы прогресса — не перерисовывают весь QuizScreen 30 раз/сек.
+  final ValueNotifier<double> clipProgressNotifier = ValueNotifier<double>(0.0);
+  final ValueNotifier<int> blitzElapsedNotifier = ValueNotifier<int>(0);
+
   final TrackQueue _queue;
   final ClipPlayer _clipPlayer;
   final SfxPlayer _sfxPlayer;
@@ -81,8 +85,6 @@ class QuizController extends ChangeNotifier {
   int? yearDelta;
   bool? lastAnswerCorrect;
   String? errorMessage;
-  double clipProgress = 0.0;
-  int blitzElapsedMs = 0;
   bool usedReplay = false;
   int extensionsUsed = 0;
 
@@ -90,6 +92,11 @@ class QuizController extends ChangeNotifier {
   Timer? _autoNextTimer;
   bool _disposed = false;
   bool _matchRecorded = false;
+  bool _answerTransitionLocked = false;
+  bool _advancingRound = false;
+
+  double get clipProgress => clipProgressNotifier.value;
+  int get blitzElapsedMs => blitzElapsedNotifier.value;
 
   bool get isAudioPlaying =>
       phase == QuizPhase.playingClip || phase == QuizPhase.blitzListening;
@@ -98,6 +105,7 @@ class QuizController extends ChangeNotifier {
   bool get isGuessYear => config.format == GameFormat.guessYear;
   bool get canExtend =>
       !isBlitz &&
+      !_answerTransitionLocked &&
       extensionsUsed < maxExtensionsPerTrack &&
       phase == QuizPhase.awaitingAnswer;
   String get resolvedTitle => _queue.resolvedTitle;
@@ -134,7 +142,7 @@ class QuizController extends ChangeNotifier {
     if (!canExtend) return;
     _hapticLight();
     extensionsUsed++;
-    clipProgress = 0.0;
+    clipProgressNotifier.value = 0.0;
     _setPhase(QuizPhase.playingClip);
     final ok = await _clipPlayer.extendClip(
       extraMs: activeClipMode.extendStepMs,
@@ -146,12 +154,14 @@ class QuizController extends ChangeNotifier {
   }
 
   Future<void> replayClip() async {
-    if (isBlitz || (phase != QuizPhase.awaitingAnswer && phase != QuizPhase.playingClip)) {
+    if (isBlitz ||
+        _answerTransitionLocked ||
+        (phase != QuizPhase.awaitingAnswer && phase != QuizPhase.playingClip)) {
       return;
     }
     _hapticLight();
     usedReplay = true;
-    clipProgress = 0.0;
+    clipProgressNotifier.value = 0.0;
     _setPhase(QuizPhase.playingClip);
     final ok = await _clipPlayer.replayClip(
       volume: settings.musicVolume,
@@ -162,10 +172,13 @@ class QuizController extends ChangeNotifier {
   }
 
   Future<void> buzzBlitz() async {
-    if (phase != QuizPhase.blitzListening) return;
+    if (phase != QuizPhase.blitzListening || _answerTransitionLocked) return;
+    _answerTransitionLocked = true;
     _hapticMedium();
     await _clipPlayer.pause();
+    if (_disposed) return;
     _sfxPlayer.play(SfxType.buzzer);
+    _answerTransitionLocked = false;
     _setPhase(
       config.answerStyle == AnswerStyle.verbal
           ? QuizPhase.verbalReveal
@@ -174,22 +187,27 @@ class QuizController extends ChangeNotifier {
   }
 
   Future<void> revealVerbalAnswer() async {
+    if (_answerTransitionLocked) return;
     if (phase != QuizPhase.playingClip &&
         phase != QuizPhase.awaitingAnswer &&
         phase != QuizPhase.blitzListening) {
       return;
     }
+    _answerTransitionLocked = true;
     _hapticLight();
     await _clipPlayer.pause();
+    if (_disposed) return;
+    _answerTransitionLocked = false;
     _setPhase(QuizPhase.verbalReveal);
   }
 
   Future<void> submitVerbalResult(bool guessed) async {
-    if (phase != QuizPhase.verbalReveal) return;
+    if (phase != QuizPhase.verbalReveal || _answerTransitionLocked) return;
     await _finalizeAnswer(isCorrect: guessed, chosenIndex: null);
   }
 
   Future<void> submitAnswer(int optionIndex) async {
+    if (_answerTransitionLocked) return;
     if (phase != QuizPhase.playingClip && phase != QuizPhase.awaitingAnswer) return;
     final q = currentQuestion;
     if (q == null) return;
@@ -197,16 +215,19 @@ class QuizController extends ChangeNotifier {
   }
 
   Future<void> submitYearGuess(int guessedYear) async {
-    if (!isGuessYear ||
-        (phase != QuizPhase.playingClip && phase != QuizPhase.awaitingAnswer)) {
+    if (!isGuessYear || _answerTransitionLocked) return;
+    if (phase != QuizPhase.playingClip && phase != QuizPhase.awaitingAnswer) {
       return;
     }
     final q = currentQuestion;
     final actualYear = q?.targetTrack.releaseYear;
     if (q == null || actualYear == null) return;
 
-    await _clipPlayer.pause();
+    // Синхронная блокировка ДО первого await — защита от двойного клика
+    _answerTransitionLocked = true;
     _matchTimer?.pause();
+    await _clipPlayer.pause();
+    if (_disposed) return;
 
     final delta = (guessedYear - actualYear).abs();
     submittedYear = guessedYear;
@@ -248,9 +269,13 @@ class QuizController extends ChangeNotifier {
 
   Future<void> _finalizeAnswer({required bool isCorrect, int? chosenIndex}) async {
     final q = currentQuestion;
-    if (q == null) return;
-    await _clipPlayer.pause();
+    if (q == null || _answerTransitionLocked) return;
+
+    // Синхронная блокировка ДО первого await — исключает гонку двойного нажатия
+    _answerTransitionLocked = true;
     _matchTimer?.pause();
+    await _clipPlayer.pause();
+    if (_disposed) return;
 
     final elapsedMs = isBlitz
         ? blitzElapsedMs
@@ -283,6 +308,7 @@ class QuizController extends ChangeNotifier {
       _sfxPlayer.play(SfxType.wrong);
       unawaited(MistakesStore.instance.addMistake(q.targetTrack));
     }
+    if (_disposed) return;
 
     unawaited(StatsStore.instance.recordSoloAnswer(
       isCorrect: isCorrect,
@@ -306,8 +332,11 @@ class QuizController extends ChangeNotifier {
   }
 
   Future<void> nextRound() async {
+    if (_advancingRound || _disposed) return;
+    _advancingRound = true;
     _cancelAutoNext();
     await _clipPlayer.pause();
+    if (_disposed) return;
     final done = (_matchTimer?.isExpired ?? false) ||
         (isSurvival && stats.livesRemaining <= 0) ||
         (config.isMistakesMode && _queue.upcoming.isEmpty) ||
@@ -320,9 +349,13 @@ class QuizController extends ChangeNotifier {
   }
 
   Future<void> finishEarly() async {
+    if (_disposed || phase == QuizPhase.finished) return;
+    _answerTransitionLocked = true;
+    _advancingRound = true;
     _cancelAutoNext();
     _matchTimer?.pause();
     await _clipPlayer.stop();
+    if (_disposed) return;
     _finishMatch();
   }
 
@@ -340,14 +373,15 @@ class QuizController extends ChangeNotifier {
   }
 
   Future<void> _loadNextRound() async {
+    _answerTransitionLocked = false;
     selectedOptionIndex = null;
     submittedYear = null;
     yearDelta = null;
     lastAnswerCorrect = null;
     usedReplay = false;
     extensionsUsed = 0;
-    clipProgress = 0.0;
-    blitzElapsedMs = 0;
+    clipProgressNotifier.value = 0.0;
+    blitzElapsedNotifier.value = 0;
     _matchTimer?.pause();
     _setPhase(QuizPhase.loadingTrack);
 
@@ -363,15 +397,15 @@ class QuizController extends ChangeNotifier {
       onClipFinished: _onClipFinished,
       onBlitzElapsed: (ms) {
         if (_disposed || phase != QuizPhase.blitzListening) return;
-        blitzElapsedMs = ms;
-        clipProgress = (ms / 25000.0).clamp(0.0, 1.0);
-        notifyListeners();
+        blitzElapsedNotifier.value = ms;
+        clipProgressNotifier.value = (ms / 25000.0).clamp(0.0, 1.0);
       },
       onBlitzEnded: () {
         if (!_disposed && phase == QuizPhase.blitzListening) buzzBlitz();
       },
     );
 
+    _advancingRound = false;
     if (_disposed) return;
     if (loaded != null) {
       currentQuestion = loaded.question;
@@ -398,8 +432,7 @@ class QuizController extends ChangeNotifier {
 
   void _onClipProgress(double value) {
     if (_disposed || phase != QuizPhase.playingClip) return;
-    clipProgress = value;
-    notifyListeners();
+    clipProgressNotifier.value = value;
   }
 
   void _onClipFinished() {
@@ -409,6 +442,7 @@ class QuizController extends ChangeNotifier {
 
   void _onMatchTimeExpired() {
     if (_disposed || phase == QuizPhase.finished) return;
+    _answerTransitionLocked = true;
     _cancelAutoNext();
     _clipPlayer.stop();
     _finishMatch();
@@ -447,8 +481,10 @@ class QuizController extends ChangeNotifier {
     _cancelAutoNext();
     _matchTimer?.dispose();
     _preloader.clear();
-    _clipPlayer.dispose();
-    _sfxPlayer.dispose();
+    clipProgressNotifier.dispose();
+    blitzElapsedNotifier.dispose();
+    unawaited(_clipPlayer.dispose());
+    unawaited(_sfxPlayer.dispose());
     super.dispose();
   }
 }

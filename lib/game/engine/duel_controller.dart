@@ -60,6 +60,9 @@ class DuelController extends ChangeNotifier {
   final DuelPlayerStats p1;
   final DuelPlayerStats p2;
 
+  final ValueNotifier<int> trackElapsedNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<double> answerProgressNotifier = ValueNotifier<double>(1.0);
+
   final TrackQueue _queue;
   final ClipPlayer _clipPlayer;
   final SfxPlayer _sfxPlayer;
@@ -77,12 +80,13 @@ class DuelController extends ChangeNotifier {
 
   int completedRounds = 0;
   int countdownValue = 3;
-  int trackElapsedMs = 0;
   int answerRemainingMs = 0;
   int _lastAnswerTickSec = 99;
   bool verbalAnswerShown = false;
   bool isPaused = false;
   bool _matchRecorded = false;
+  bool _resolvingAttempt = false;
+  bool _advancingRound = false;
 
   String? _currentTrackUrl;
   Timer? _countdownTimer;
@@ -91,15 +95,13 @@ class DuelController extends ChangeNotifier {
   Timer? _nextRoundTimer;
   bool _disposed = false;
 
+  int get trackElapsedMs => trackElapsedNotifier.value;
   DuelPlayerStats statsOf(DuelPlayerId id) => id == DuelPlayerId.p1 ? p1 : p2;
   DuelPlayerStats opponentOf(DuelPlayerId id) => id == DuelPlayerId.p1 ? p2 : p1;
   String get resolvedTitle => _queue.resolvedTitle;
   String? get timerLabel => _matchTimer?.formatted;
   bool get isAudioPlaying => phase == DuelPhase.listening && !isPaused;
-  double get answerProgress {
-    final total = settings.duelAnswerSeconds * 1000;
-    return total <= 0 ? 0.0 : (answerRemainingMs / total).clamp(0.0, 1.0);
-  }
+  double get answerProgress => answerProgressNotifier.value;
 
   Future<void> start() async {
     _setPhase(DuelPhase.loadingPool);
@@ -114,7 +116,7 @@ class DuelController extends ChangeNotifier {
   }
 
   void buzz(DuelPlayerId playerId) {
-    if (_disposed || isPaused) return;
+    if (_disposed || isPaused || _resolvingAttempt) return;
     final player = statsOf(playerId);
 
     if (phase == DuelPhase.countdown) {
@@ -134,7 +136,7 @@ class DuelController extends ChangeNotifier {
 
     activeResponder = playerId;
     verbalAnswerShown = false;
-    _clipPlayer.pause();
+    unawaited(_clipPlayer.pause());
     if (Platform.isAndroid) HapticFeedback.mediumImpact();
     _sfxPlayer.play(SfxType.buzzer);
 
@@ -144,6 +146,7 @@ class DuelController extends ChangeNotifier {
     }
 
     answerRemainingMs = settings.duelAnswerSeconds * 1000;
+    answerProgressNotifier.value = 1.0;
     _lastAnswerTickSec = settings.duelAnswerSeconds + 1;
     _setPhase(DuelPhase.answering);
     _startAnswerCountdown();
@@ -156,12 +159,12 @@ class DuelController extends ChangeNotifier {
   }
 
   void submitVerbalJudgment(bool guessed) {
-    if (phase != DuelPhase.verbalCheck || activeResponder == null) return;
+    if (phase != DuelPhase.verbalCheck || activeResponder == null || _resolvingAttempt) return;
     _resolvePlayerAttempt(activeResponder!, isCorrect: guessed, chosenIndex: null);
   }
 
   void submitOption(DuelPlayerId playerId, int optionIndex) {
-    if (phase != DuelPhase.answering || activeResponder != playerId) return;
+    if (phase != DuelPhase.answering || activeResponder != playerId || _resolvingAttempt) return;
     final q = currentQuestion;
     if (q == null) return;
     _cancelAnswerTimer();
@@ -176,7 +179,7 @@ class DuelController extends ChangeNotifier {
     if (phase != DuelPhase.listening && phase != DuelPhase.countdown) return;
     isPaused = !isPaused;
     if (isPaused) {
-      _clipPlayer.pause();
+      unawaited(_clipPlayer.pause());
       _matchTimer?.pause();
       _countdownTimer?.cancel();
     } else if (phase == DuelPhase.countdown) {
@@ -189,7 +192,7 @@ class DuelController extends ChangeNotifier {
   }
 
   void nextRoundNow() {
-    if (phase != DuelPhase.revealed) return;
+    if (phase != DuelPhase.revealed || _advancingRound) return;
     _nextRoundTimer?.cancel();
     _advanceOrFinish();
   }
@@ -197,7 +200,7 @@ class DuelController extends ChangeNotifier {
   void finishEarly() {
     _cancelAllTimers();
     _matchTimer?.pause();
-    _clipPlayer.stop();
+    unawaited(_clipPlayer.stop());
     _finishDuel();
   }
 
@@ -217,6 +220,8 @@ class DuelController extends ChangeNotifier {
     required bool isCorrect,
     int? chosenIndex,
   }) {
+    if (_resolvingAttempt) return;
+    _resolvingAttempt = true;
     final player = statsOf(playerId);
     final opponent = opponentOf(playerId);
     lastChosenIndex = chosenIndex;
@@ -267,6 +272,7 @@ class DuelController extends ChangeNotifier {
       return;
     }
 
+    _resolvingAttempt = false;
     _setPhase(DuelPhase.listening);
     _resumeTrackListening();
   }
@@ -290,7 +296,10 @@ class DuelController extends ChangeNotifier {
   }
 
   Future<void> _advanceOrFinish() async {
+    if (_advancingRound || _disposed) return;
+    _advancingRound = true;
     await _clipPlayer.pause();
+    if (_disposed) return;
     final done = (_matchTimer?.isExpired ?? false) ||
         (!config.isTimed && config.trackLimit > 0 && completedRounds >= config.trackLimit);
     if (done) {
@@ -302,13 +311,15 @@ class DuelController extends ChangeNotifier {
 
   Future<void> _prepareNextRound() async {
     _cancelAllTimers();
+    _resolvingAttempt = false;
     p1.resetRoundFlags();
     p2.resetRoundFlags();
     activeResponder = null;
     lastOutcome = null;
     lastChosenIndex = null;
     verbalAnswerShown = false;
-    trackElapsedMs = 0;
+    trackElapsedNotifier.value = 0;
+    answerProgressNotifier.value = 1.0;
     _setPhase(DuelPhase.loadingTrack);
 
     for (var fail = 0; fail < 8 && !_disposed; fail++) {
@@ -335,6 +346,7 @@ class DuelController extends ChangeNotifier {
         answerStyle: config.answerStyle,
       );
 
+      _advancingRound = false;
       countdownValue = 3;
       _setPhase(DuelPhase.countdown);
       _sfxPlayer.play(SfxType.tick);
@@ -342,6 +354,7 @@ class DuelController extends ChangeNotifier {
       return;
     }
 
+    _advancingRound = false;
     if (!_disposed) {
       errorMessage = 'Не удалось загрузить треки для дуэли. Проверьте сеть или логи.';
       _setPhase(DuelPhase.error);
@@ -392,8 +405,7 @@ class DuelController extends ChangeNotifier {
       volume: settings.musicVolume,
       onElapsed: (ms) {
         if (_disposed || phase != DuelPhase.listening) return;
-        trackElapsedMs = ms;
-        notifyListeners();
+        trackElapsedNotifier.value = ms;
       },
       onEnded: _onTrackTimeUp,
     );
@@ -415,8 +427,7 @@ class DuelController extends ChangeNotifier {
       volume: settings.musicVolume,
       onElapsed: (ms) {
         if (_disposed || phase != DuelPhase.listening) return;
-        trackElapsedMs = ms;
-        notifyListeners();
+        trackElapsedNotifier.value = ms;
       },
       onEnded: _onTrackTimeUp,
     );
@@ -436,12 +447,15 @@ class DuelController extends ChangeNotifier {
 
   void _startAnswerCountdown() {
     _cancelAnswerTimer();
+    final totalMs = settings.duelAnswerSeconds * 1000;
     _answerTimer = Timer.periodic(const Duration(milliseconds: 100), (timer) {
       if (_disposed || phase != DuelPhase.answering || activeResponder == null) {
         timer.cancel();
         return;
       }
       answerRemainingMs -= 100;
+      answerProgressNotifier.value =
+          totalMs <= 0 ? 0.0 : (answerRemainingMs / totalMs).clamp(0.0, 1.0);
       final secLeft = (answerRemainingMs / 1000.0).ceil();
       if (secLeft > 0 && secLeft <= 3 && secLeft < _lastAnswerTickSec) {
         _lastAnswerTickSec = secLeft;
@@ -449,17 +463,16 @@ class DuelController extends ChangeNotifier {
       }
       if (answerRemainingMs <= 0) {
         answerRemainingMs = 0;
+        answerProgressNotifier.value = 0.0;
         timer.cancel();
         _resolvePlayerAttempt(activeResponder!, isCorrect: false, chosenIndex: null);
-      } else {
-        notifyListeners();
       }
     });
   }
 
   void _startFreezeTicker() {
     _freezeTicker?.cancel();
-    _freezeTicker = Timer.periodic(const Duration(milliseconds: 100), (timer) {
+    _freezeTicker = Timer.periodic(const Duration(milliseconds: 120), (timer) {
       if (_disposed) {
         timer.cancel();
         return;
@@ -472,7 +485,7 @@ class DuelController extends ChangeNotifier {
   void _onMatchExpired() {
     if (_disposed || phase == DuelPhase.finished) return;
     _cancelAllTimers();
-    _clipPlayer.stop();
+    unawaited(_clipPlayer.stop());
     _finishDuel();
   }
 
@@ -500,8 +513,10 @@ class DuelController extends ChangeNotifier {
     _cancelAllTimers();
     _matchTimer?.dispose();
     _preloader.clear();
-    _clipPlayer.dispose();
-    _sfxPlayer.dispose();
+    trackElapsedNotifier.dispose();
+    answerProgressNotifier.dispose();
+    unawaited(_clipPlayer.dispose());
+    unawaited(_sfxPlayer.dispose());
     super.dispose();
   }
 }

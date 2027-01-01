@@ -145,20 +145,6 @@ class _QuizScreenState extends State<QuizScreen> {
     super.dispose();
   }
 
-  String _formatDeckTime() {
-    if (_ctrl.phase == QuizPhase.revealed) return '';
-    if (_ctrl.isBlitz) {
-      final sec = (_ctrl.blitzElapsedMs / 1000.0).toStringAsFixed(1);
-      return '${sec}с';
-    }
-    final totalMs = _ctrl.extensionsUsed > 0
-        ? _ctrl.activeClipMode.extendStepMs
-        : _ctrl.activeClipMode.clipDurationMs;
-    final currentSec = ((totalMs * _ctrl.clipProgress) / 1000.0).toStringAsFixed(1);
-    final totalSec = (totalMs / 1000.0).toStringAsFixed(1);
-    return '$currentSec / ${totalSec}с';
-  }
-
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
@@ -262,6 +248,9 @@ class _QuizScreenState extends State<QuizScreen> {
     final modePill = _ctrl.stats.isManiaActive
         ? 'МАНИЯ ×2'
         : (_ctrl.isBlitz ? 'БЛИЦ' : _ctrl.activeClipMode.subtitle);
+    final totalClipMs = _ctrl.extensionsUsed > 0
+        ? _ctrl.activeClipMode.extendStepMs
+        : _ctrl.activeClipMode.clipDurationMs;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -269,12 +258,14 @@ class _QuizScreenState extends State<QuizScreen> {
         QuizStageDeck(
           isPlaying: _ctrl.isAudioPlaying,
           revealed: revealed,
-          progress: _ctrl.clipProgress,
+          progressListenable: _ctrl.clipProgressNotifier,
+          blitzElapsedListenable: _ctrl.blitzElapsedNotifier,
+          totalClipMs: totalClipMs,
+          isBlitz: _ctrl.isBlitz,
           isMania: _ctrl.stats.isManiaActive,
           fullAnimations: widget.settings.fullEqualizerAnimations,
           statusLabel: status,
           modePill: modePill,
-          timeBadge: _formatDeckTime(),
           track: q.targetTrack,
           lastAnswerCorrect: _ctrl.lastAnswerCorrect ?? false,
           breakdown: _ctrl.stats.lastBreakdown,
@@ -298,10 +289,13 @@ class _QuizScreenState extends State<QuizScreen> {
       );
     }
     if (_ctrl.phase == QuizPhase.blitzListening) {
-      return BlitzBuzzerPanel(
-        elapsedMs: _ctrl.blitzElapsedMs,
-        isMania: _ctrl.stats.isManiaActive,
-        onBuzz: _ctrl.buzzBlitz,
+      return ValueListenableBuilder<int>(
+        valueListenable: _ctrl.blitzElapsedNotifier,
+        builder: (_, elapsedMs, __) => BlitzBuzzerPanel(
+          elapsedMs: elapsedMs,
+          isMania: _ctrl.stats.isManiaActive,
+          onBuzz: _ctrl.buzzBlitz,
+        ),
       );
     }
     if (widget.config.answerStyle == AnswerStyle.verbal && !revealed) {

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../config/app_config.dart';
 import '../logger/app_logger.dart';
+import '../network/shared_http_client.dart';
 import 'release_info.dart';
 
 enum UpdateCheckStatus { updateAvailable, upToDate, noReleases, error }
@@ -19,7 +20,8 @@ class UpdateCheckResult {
 }
 
 class GitHubReleaseApi {
-  GitHubReleaseApi({http.Client? client}) : _client = client ?? http.Client();
+  GitHubReleaseApi({http.Client? client})
+      : _client = client ?? SharedHttpClient.instance;
 
   final http.Client _client;
 

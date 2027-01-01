@@ -4,30 +4,62 @@ import '../../core/logger/app_logger.dart';
 
 class ClipPlayer {
   ClipPlayer() : _player = Player() {
-    _posSub = _player.stream.position.listen((p) => _lastPosMs = p.inMilliseconds);
-    _bufSub = _player.stream.buffering.listen((b) => _isBuffering = b);
+    _posSub = _player.stream.position.listen((p) {
+      _lastPosMs = p.inMilliseconds;
+      _notifyStateChange();
+    });
+    _durSub = _player.stream.duration.listen((d) {
+      _lastDurMs = d.inMilliseconds;
+      _notifyStateChange();
+    });
+    _playSub = _player.stream.playing.listen((playing) {
+      _isPlaying = playing;
+      _notifyStateChange();
+    });
+    _bufSub = _player.stream.buffering.listen((b) {
+      _isBuffering = b;
+      _notifyStateChange();
+    });
     _errSub = _player.stream.error.listen((err) {
       if (err.trim().isNotEmpty) {
         _lastError = err;
         AppLogger.instance.warn('AUDIO', 'Ошибка media_kit: $err');
+        _notifyStateChange();
       }
     });
   }
 
   final Player _player;
   late final StreamSubscription<Duration> _posSub;
+  late final StreamSubscription<Duration> _durSub;
+  late final StreamSubscription<bool> _playSub;
   late final StreamSubscription<bool> _bufSub;
   late final StreamSubscription<String> _errSub;
 
   Timer? _tickTimer;
+  void Function()? _stateHook;
   int _sessionId = 0;
   int _lastPosMs = 0;
+  int _lastDurMs = 0;
+  bool _isPlaying = false;
   bool _isBuffering = false;
   bool _disposed = false;
   String? _lastError;
   String? _loadedUrl;
   int _clipStartMs = 0;
   int _clipDurationMs = 3000;
+
+  void _notifyStateChange() {
+    _stateHook?.call();
+  }
+
+  void _resetTrackTracking() {
+    _lastPosMs = 0;
+    _lastDurMs = 0;
+    _isPlaying = false;
+    _isBuffering = true;
+    _lastError = null;
+  }
 
   Future<bool> playClip({
     required String url,
@@ -40,7 +72,8 @@ class ClipPlayer {
     if (_disposed) return false;
     final session = ++_sessionId;
     _cancelTimer();
-    _lastError = null;
+    _stateHook = null;
+    _resetTrackTracking();
     _loadedUrl = url;
     _clipStartMs = startMs;
     _clipDurationMs = durationMs;
@@ -68,7 +101,8 @@ class ClipPlayer {
     if (_disposed) return false;
     final session = ++_sessionId;
     _cancelTimer();
-    _lastError = null;
+    _stateHook = null;
+    _resetTrackTracking();
     _loadedUrl = url;
     _clipStartMs = startMs;
     _clipDurationMs = maxDurationMs;
@@ -175,52 +209,124 @@ class ClipPlayer {
       _tickTimer = Timer(Duration(milliseconds: previewDurationMs), () {
         if (session == _sessionId && !_disposed) _player.pause();
       });
-    } catch (_) {}
+    } catch (e) {
+      AppLogger.instance.debug('AUDIO', 'Превью ответа не запустилось: $e');
+    }
   }
 
   Future<void> pause() async {
     _sessionId++;
+    _stateHook?.call();
+    _stateHook = null;
     _cancelTimer();
     if (!_disposed) await _player.pause();
   }
 
   Future<void> stop() async {
     _sessionId++;
+    _stateHook?.call();
+    _stateHook = null;
     _cancelTimer();
     _loadedUrl = null;
     if (!_disposed) await _player.stop();
   }
 
-  Future<bool> _waitForAudioStart(int session, {required int seekMs}) async {
+  /// Событийное ожидание старта аудио через Completer вместо polling-цикла.
+  Future<bool> _waitForAudioStart(int session, {required int seekMs}) {
+    final completer = Completer<bool>();
     final watch = Stopwatch()..start();
     var seekIssued = seekMs <= 0;
-    while (watch.elapsedMilliseconds < 7000) {
-      if (session != _sessionId || _disposed || _lastError != null) return false;
-      final durMs = _player.state.duration.inMilliseconds;
-      if (!seekIssued && (durMs > 0 || _lastPosMs > 0)) {
-        final safe = durMs > 0 ? seekMs.clamp(0, (durMs - 1500).clamp(0, durMs)) : seekMs;
-        await _player.seek(Duration(milliseconds: safe));
-        seekIssued = true;
+    var seekInProgress = false;
+    var effectiveSeekMs = seekMs;
+    Timer? hardTimeout;
+    Timer? fallbackCheck;
+
+    void finish(bool ok) {
+      if (completer.isCompleted) return;
+      hardTimeout?.cancel();
+      fallbackCheck?.cancel();
+      _stateHook = null;
+      completer.complete(ok);
+    }
+
+    void evaluate() {
+      if (completer.isCompleted) return;
+      if (session != _sessionId || _disposed || _lastError != null) {
+        finish(false);
+        return;
       }
-      if (seekIssued && _player.state.playing && !_isBuffering) {
-        if (seekMs <= 0 && (_lastPosMs > 20 || watch.elapsedMilliseconds > 450)) return true;
-        if (seekMs > 0 && (_lastPosMs >= seekMs - 450 || watch.elapsedMilliseconds > 1800)) {
-          return true;
+
+      final durMs = _lastDurMs > 0 ? _lastDurMs : _player.state.duration.inMilliseconds;
+      if (!seekIssued && !seekInProgress && (durMs > 0 || _lastPosMs > 0)) {
+        seekInProgress = true;
+        final safe =
+            durMs > 0 ? seekMs.clamp(0, (durMs - 1500).clamp(0, durMs)) : seekMs;
+        effectiveSeekMs = safe;
+        _player.seek(Duration(milliseconds: safe)).then((_) {
+          seekIssued = true;
+          seekInProgress = false;
+          evaluate();
+        }).catchError((Object e) {
+          AppLogger.instance.warn('AUDIO', 'Ошибка seek($safe): $e');
+          seekIssued = true;
+          seekInProgress = false;
+          evaluate();
+        });
+        return;
+      }
+
+      final playing = _isPlaying || _player.state.playing;
+      if (seekIssued && playing && !_isBuffering) {
+        if (effectiveSeekMs <= 0 &&
+            (_lastPosMs > 20 || watch.elapsedMilliseconds > 450)) {
+          finish(true);
+          return;
+        }
+        if (effectiveSeekMs > 0 &&
+            (_lastPosMs >= effectiveSeekMs - 450 || watch.elapsedMilliseconds > 1800)) {
+          finish(true);
+          return;
         }
       }
-      await Future<void>.delayed(const Duration(milliseconds: 35));
     }
-    return false;
+
+    _stateHook = evaluate;
+    hardTimeout = Timer(const Duration(seconds: 7), () => finish(false));
+    // Редкая подстраховка на случай, если плеер не прислал повторное событие после 450/1800 мс
+    fallbackCheck = Timer.periodic(const Duration(milliseconds: 250), (_) => evaluate());
+    evaluate();
+    return completer.future;
   }
 
-  Future<bool> _waitSeek(int session, int targetMs) async {
-    final watch = Stopwatch()..start();
-    while (watch.elapsedMilliseconds < 1500) {
-      if (session != _sessionId || _disposed) return false;
-      if (!_isBuffering && (_lastPosMs - targetMs).abs() < 600) return true;
-      await Future<void>.delayed(const Duration(milliseconds: 25));
+  Future<bool> _waitSeek(int session, int targetMs) {
+    final completer = Completer<bool>();
+    Timer? timeout;
+
+    void finish(bool ok) {
+      if (completer.isCompleted) return;
+      timeout?.cancel();
+      _stateHook = null;
+      completer.complete(ok);
     }
-    return session == _sessionId && !_disposed;
+
+    void evaluate() {
+      if (completer.isCompleted) return;
+      if (session != _sessionId || _disposed) {
+        finish(false);
+        return;
+      }
+      if (!_isBuffering && (_lastPosMs - targetMs).abs() < 600) {
+        finish(true);
+      }
+    }
+
+    _stateHook = evaluate;
+    timeout = Timer(
+      const Duration(milliseconds: 1500),
+      () => finish(session == _sessionId && !_disposed),
+    );
+    evaluate();
+    return completer.future;
   }
 
   void _startWindow(
@@ -233,7 +339,7 @@ class ClipPlayer {
     var activeMs = 0;
     var lastTick = DateTime.now();
 
-    _tickTimer = Timer.periodic(const Duration(milliseconds: 30), (timer) {
+    _tickTimer = Timer.periodic(const Duration(milliseconds: 33), (timer) {
       if (session != _sessionId || _disposed) {
         timer.cancel();
         return;
@@ -241,7 +347,9 @@ class ClipPlayer {
       final now = DateTime.now();
       final deltaMs = now.difference(lastTick).inMilliseconds;
       lastTick = now;
-      if (_player.state.playing && !_isBuffering) activeMs += deltaMs;
+      if ((_isPlaying || _player.state.playing) && !_isBuffering) {
+        activeMs += deltaMs;
+      }
 
       final posDelta = (_lastPosMs - anchorPosMs).clamp(0, durationMs + 500);
       final effectiveMs = posDelta > 0 ? posDelta : activeMs;
@@ -265,8 +373,12 @@ class ClipPlayer {
     if (_disposed) return;
     _disposed = true;
     _sessionId++;
+    _stateHook?.call();
+    _stateHook = null;
     _cancelTimer();
     await _posSub.cancel();
+    await _durSub.cancel();
+    await _playSub.cancel();
     await _bufSub.cancel();
     await _errSub.cancel();
     await _player.dispose();

@@ -1,3 +1,4 @@
+import '../../../core/network/shared_http_client.dart';
 import '../../../core/storage/settings_store.dart';
 import '../../models/playlist_model.dart';
 import '../../models/track_model.dart';
@@ -8,9 +9,10 @@ import 'yandex_stream.dart';
 
 class YandexMusicProvider implements MusicProvider {
   YandexMusicProvider(SettingsStore settings) {
-    auth = YandexAuth(settings);
-    catalog = YandexCatalog(auth);
-    stream = YandexStream(auth);
+    final client = SharedHttpClient.instance;
+    auth = YandexAuth(settings, client: client);
+    catalog = YandexCatalog(auth, client: client);
+    stream = YandexStream(auth, client: client);
   }
 
   late final YandexAuth auth;

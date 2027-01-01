@@ -1,4 +1,5 @@
 import 'dart:ui';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme_tokens.dart';
 import '../../data/models/track_model.dart';
@@ -11,26 +12,30 @@ class QuizStageDeck extends StatefulWidget {
     super.key,
     required this.isPlaying,
     required this.revealed,
-    required this.progress,
+    required this.progressListenable,
     required this.isMania,
     required this.fullAnimations,
     required this.statusLabel,
     required this.modePill,
-    required this.timeBadge,
     required this.track,
     required this.lastAnswerCorrect,
     required this.breakdown,
+    this.blitzElapsedListenable,
+    this.totalClipMs = 3000,
+    this.isBlitz = false,
     this.isChorusStart = false,
   });
 
   final bool isPlaying;
   final bool revealed;
-  final double progress;
+  final ValueListenable<double> progressListenable;
+  final ValueListenable<int>? blitzElapsedListenable;
+  final int totalClipMs;
+  final bool isBlitz;
   final bool isMania;
   final bool fullAnimations;
   final String statusLabel;
   final String modePill;
-  final String timeBadge;
   final TrackModel track;
   final bool lastAnswerCorrect;
   final ScoreBreakdown? breakdown;
@@ -65,7 +70,6 @@ class _QuizStageDeckState extends State<QuizStageDeck>
     final deepTop = Color.lerp(t.bgPrimary, t.bgSecondary, 0.35)!;
     final deepBottom = Color.lerp(t.bgPrimary, t.bgSecondary, 0.72)!;
     final radius = BorderRadius.circular(t.cardRadius + 2);
-    final clamped = widget.progress.clamp(0.0, 1.0);
 
     final borderColor = widget.revealed
         ? (widget.lastAnswerCorrect ? t.success : t.danger).withValues(alpha: 0.75)
@@ -108,31 +112,32 @@ class _QuizStageDeckState extends State<QuizStageDeck>
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // Дышащее атмосферное свечение в глубине сцены
-              AnimatedBuilder(
-                animation: _pulse,
-                builder: (_, __) {
-                  final glowAlpha = widget.isPlaying
-                      ? (widget.isMania ? 0.22 : 0.13) + _pulse.value * 0.06
-                      : 0.05;
-                  return IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: RadialGradient(
-                          center: const Alignment(0, 0.15),
-                          radius: 0.92,
-                          colors: [
-                            (widget.revealed
-                                    ? (widget.lastAnswerCorrect ? t.success : t.danger)
-                                    : t.accentPrimary)
-                                .withValues(alpha: glowAlpha),
-                            Colors.transparent,
-                          ],
+              RepaintBoundary(
+                child: AnimatedBuilder(
+                  animation: _pulse,
+                  builder: (_, __) {
+                    final glowAlpha = widget.isPlaying
+                        ? (widget.isMania ? 0.22 : 0.13) + _pulse.value * 0.06
+                        : 0.05;
+                    return IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: RadialGradient(
+                            center: const Alignment(0, 0.15),
+                            radius: 0.92,
+                            colors: [
+                              (widget.revealed
+                                      ? (widget.lastAnswerCorrect ? t.success : t.danger)
+                                      : t.accentPrimary)
+                                  .withValues(alpha: glowAlpha),
+                              Colors.transparent,
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
 
               if (widget.revealed &&
@@ -174,7 +179,8 @@ class _QuizStageDeckState extends State<QuizStageDeck>
                               : ThemeVisualizer(
                                   key: const ValueKey('deck_viz'),
                                   isPlaying: widget.isPlaying,
-                                  progress: clamped,
+                                  progress: widget.progressListenable.value,
+                                  progressListenable: widget.progressListenable,
                                   isMania: widget.isMania,
                                   fullAnimations: widget.fullAnimations,
                                   statusLabel: '',
@@ -196,21 +202,29 @@ class _QuizStageDeckState extends State<QuizStageDeck>
                   height: 3.5,
                   color: Colors.white.withValues(alpha: 0.08),
                   alignment: Alignment.centerLeft,
-                  child: FractionallySizedBox(
-                    widthFactor: widget.revealed ? 1.0 : clamped,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: widget.revealed
-                            ? LinearGradient(
+                  child: widget.revealed
+                      ? FractionallySizedBox(
+                          widthFactor: 1.0,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
                                 colors: [
                                   widget.lastAnswerCorrect ? t.success : t.danger,
                                   widget.lastAnswerCorrect ? t.accentPrimary : t.danger,
                                 ],
-                              )
-                            : t.accentGradient,
-                      ),
-                    ),
-                  ),
+                              ),
+                            ),
+                          ),
+                        )
+                      : ValueListenableBuilder<double>(
+                          valueListenable: widget.progressListenable,
+                          builder: (_, progress, __) => FractionallySizedBox(
+                            widthFactor: progress.clamp(0.0, 1.0),
+                            child: Container(
+                              decoration: BoxDecoration(gradient: t.accentGradient),
+                            ),
+                          ),
+                        ),
                 ),
               ),
             ],
@@ -227,19 +241,21 @@ class _QuizStageDeckState extends State<QuizStageDeck>
 
     return Row(
       children: [
-        AnimatedBuilder(
-          animation: _pulse,
-          builder: (_, __) => Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: dotColor.withValues(
-                alpha: widget.isPlaying ? (0.5 + _pulse.value * 0.5) : 0.9,
+        RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: _pulse,
+            builder: (_, __) => Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: dotColor.withValues(
+                  alpha: widget.isPlaying ? (0.5 + _pulse.value * 0.5) : 0.9,
+                ),
+                boxShadow: widget.isPlaying
+                    ? [BoxShadow(color: dotColor.withValues(alpha: 0.65), blurRadius: 8)]
+                    : null,
               ),
-              boxShadow: widget.isPlaying
-                  ? [BoxShadow(color: dotColor.withValues(alpha: 0.65), blurRadius: 8)]
-                  : null,
             ),
           ),
         ),
@@ -300,19 +316,40 @@ class _QuizStageDeckState extends State<QuizStageDeck>
             ),
           ),
         ],
-        if (widget.timeBadge.isNotEmpty) ...[
+        if (!widget.revealed) ...[
           const SizedBox(width: 8),
-          Text(
-            widget.timeBadge,
-            style: TextStyle(
-              color: t.accentPrimary,
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
+          _buildTimeBadge(t),
         ],
       ],
+    );
+  }
+
+  Widget _buildTimeBadge(AppThemeTokens t) {
+    final style = TextStyle(
+      color: t.accentPrimary,
+      fontSize: 12,
+      fontWeight: FontWeight.w800,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+
+    if (widget.isBlitz && widget.blitzElapsedListenable != null) {
+      return ValueListenableBuilder<int>(
+        valueListenable: widget.blitzElapsedListenable!,
+        builder: (_, ms, __) {
+          final sec = (ms / 1000.0).toStringAsFixed(1);
+          return Text('${sec}с', style: style);
+        },
+      );
+    }
+
+    return ValueListenableBuilder<double>(
+      valueListenable: widget.progressListenable,
+      builder: (_, progress, __) {
+        final totalMs = widget.totalClipMs;
+        final currentSec = ((totalMs * progress.clamp(0.0, 1.0)) / 1000.0).toStringAsFixed(1);
+        final totalSec = (totalMs / 1000.0).toStringAsFixed(1);
+        return Text('$currentSec / ${totalSec}с', style: style);
+      },
     );
   }
 }

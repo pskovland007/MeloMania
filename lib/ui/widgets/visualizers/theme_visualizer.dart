@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_theme_tokens.dart';
 import '../../../core/theme/app_theme_type.dart';
@@ -13,57 +14,84 @@ class ThemeVisualizer extends StatelessWidget {
     required this.isMania,
     required this.fullAnimations,
     required this.statusLabel,
+    this.progressListenable,
+    this.invertProgress = false,
     this.showProgressBar = true,
     this.showStatusLabel = true,
   });
 
   final bool isPlaying;
   final double progress;
+  final ValueListenable<double>? progressListenable;
+  final bool invertProgress;
   final bool isMania;
   final bool fullAnimations;
   final String statusLabel;
   final bool showProgressBar;
   final bool showStatusLabel;
 
+  double _normalize(double raw) {
+    final v = invertProgress ? (1.0 - raw) : raw;
+    return v.clamp(0.0, 1.0);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
-    final clampedProgress = progress.clamp(0.0, 1.0);
 
-    final visual = switch (t.themeType) {
-      AppThemeType.glass => GlassBarsVisualizer(
-          isPlaying: isPlaying,
-          isMania: isMania,
-          fullAnimations: fullAnimations,
-        ),
-      AppThemeType.neon => NeonWaveVisualizer(
-          isPlaying: isPlaying,
-          isMania: isMania,
-          fullAnimations: fullAnimations,
-        ),
-      AppThemeType.vinyl => VinylDiscVisualizer(
-          isPlaying: isPlaying,
-          isMania: isMania,
-          fullAnimations: fullAnimations,
-          progress: clampedProgress,
-        ),
-    };
+    Widget buildVisual(double p) {
+      final visual = switch (t.themeType) {
+        AppThemeType.glass => GlassBarsVisualizer(
+            isPlaying: isPlaying,
+            isMania: isMania,
+            fullAnimations: fullAnimations,
+          ),
+        AppThemeType.neon => NeonWaveVisualizer(
+            isPlaying: isPlaying,
+            isMania: isMania,
+            fullAnimations: fullAnimations,
+          ),
+        AppThemeType.vinyl => VinylDiscVisualizer(
+            isPlaying: isPlaying,
+            isMania: isMania,
+            fullAnimations: fullAnimations,
+            progress: p,
+          ),
+      };
+      return RepaintBoundary(child: Center(child: visual));
+    }
+
+    Widget buildProgressBar(double p) => ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: LinearProgressIndicator(
+            value: p,
+            minHeight: 4.5,
+            color: t.accentPrimary,
+            backgroundColor: Colors.white.withValues(alpha: 0.10),
+          ),
+        );
+
+    final isVinyl = t.themeType == AppThemeType.vinyl;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Center(child: visual),
+        if (progressListenable != null && isVinyl)
+          ValueListenableBuilder<double>(
+            valueListenable: progressListenable!,
+            builder: (_, val, __) => buildVisual(_normalize(val)),
+          )
+        else
+          buildVisual(_normalize(progress)),
         if (showProgressBar) ...[
           const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: clampedProgress,
-              minHeight: 4.5,
-              color: t.accentPrimary,
-              backgroundColor: Colors.white.withValues(alpha: 0.10),
-            ),
-          ),
+          if (progressListenable != null)
+            ValueListenableBuilder<double>(
+              valueListenable: progressListenable!,
+              builder: (_, val, __) => buildProgressBar(_normalize(val)),
+            )
+          else
+            buildProgressBar(_normalize(progress)),
         ],
         if (showStatusLabel && statusLabel.isNotEmpty) ...[
           const SizedBox(height: 6),

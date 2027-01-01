@@ -1,3 +1,4 @@
+import '../../../core/network/shared_http_client.dart';
 import '../../../core/storage/settings_store.dart';
 import '../../models/playlist_model.dart';
 import '../../models/track_model.dart';
@@ -8,9 +9,10 @@ import 'qobuz_stream.dart';
 
 class QobuzMusicProvider implements MusicProvider {
   QobuzMusicProvider(SettingsStore settings) {
-    auth = QobuzAuth(settings);
-    catalog = QobuzCatalog(auth);
-    stream = QobuzStream(auth);
+    final client = SharedHttpClient.instance;
+    auth = QobuzAuth(settings, client: client);
+    catalog = QobuzCatalog(auth, client: client);
+    stream = QobuzStream(auth, client: client);
   }
 
   late final QobuzAuth auth;

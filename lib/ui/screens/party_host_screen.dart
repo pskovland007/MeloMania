@@ -376,9 +376,9 @@ class _PartyHostScreenState extends State<PartyHostScreen> {
                   scale: _tvMode ? 1.18 : 1.0,
                   child: ThemeVisualizer(
                     isPlaying: _ctrl.isAudioPlaying,
-                    progress: _ctrl.isArena
-                        ? (1.0 - _ctrl.activeProgress)
-                        : _ctrl.activeProgress,
+                    progress: _ctrl.activeProgress,
+                    progressListenable: _ctrl.progressNotifier,
+                    invertProgress: _ctrl.isArena,
                     isMania: false,
                     fullAnimations: widget.settings.fullEqualizerAnimations,
                     statusLabel: _ctrl.isPaused
@@ -392,11 +392,14 @@ class _PartyHostScreenState extends State<PartyHostScreen> {
                   const SizedBox(height: 16),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(8),
-                    child: LinearProgressIndicator(
-                      value: _ctrl.activeProgress,
-                      minHeight: _tvMode ? 12 : 8,
-                      color: _ctrl.activeProgress > 0.25 ? t.accentPrimary : t.danger,
-                      backgroundColor: t.cardBorder,
+                    child: ValueListenableBuilder<double>(
+                      valueListenable: _ctrl.progressNotifier,
+                      builder: (_, p, __) => LinearProgressIndicator(
+                        value: p,
+                        minHeight: _tvMode ? 12 : 8,
+                        color: p > 0.25 ? t.accentPrimary : t.danger,
+                        backgroundColor: t.cardBorder,
+                      ),
                     ),
                   ),
                 ],
@@ -423,11 +426,14 @@ class _PartyHostScreenState extends State<PartyHostScreen> {
                 if (ph == PartyPhase.answering)
                   ClipRRect(
                     borderRadius: BorderRadius.circular(8),
-                    child: LinearProgressIndicator(
-                      value: _ctrl.activeProgress,
-                      minHeight: _tvMode ? 12 : 8,
-                      color: _ctrl.activeResponder?.color ?? t.accentPrimary,
-                      backgroundColor: t.cardBorder,
+                    child: ValueListenableBuilder<double>(
+                      valueListenable: _ctrl.progressNotifier,
+                      builder: (_, p, __) => LinearProgressIndicator(
+                        value: p,
+                        minHeight: _tvMode ? 12 : 8,
+                        color: _ctrl.activeResponder?.color ?? t.accentPrimary,
+                        backgroundColor: t.cardBorder,
+                      ),
                     ),
                   )
                 else if (_ctrl.verbalAnswerShown && q != null)
